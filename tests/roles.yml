@@ -34,6 +34,7 @@
                 echo "$@" >> {{ test_bin.path }}/zfs.log
                 for last; do :; done
                 case "$*" in
+                  *"creation,name"*) printf '%s\t%s\n' {{ now().timestamp() | int - 4 * 3600 }} tank/vm-1-disk-0@hourly ;;
                   *"-s creation"*) printf '%s\n' {{ test_snapshots | join(' ') }} ;;
                   "list "*) echo {{ test_snapshots | join(' ') }} | grep -qwF "$last" ;;
                 esac
@@ -103,6 +104,29 @@
               - test_calls | select('match', 'destroy') == ['destroy a@pre-upgrade-20260101T000000']
           vars:
             test_calls: "{{ (test_zfs.content | b64decode).splitlines() }}"
+
+        - name: Create a stand-in for a node without guests
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/grep"
+            content: "#!/bin/sh\nexit 1\n"
+            mode: "0755"
+
+        - name: Start with an empty state
+          ansible.builtin.set_fact:
+            upgrade_state: {}
+
+        - name: Read a copy that is four hours old
+          ansible.builtin.include_role:
+            name: upgrade
+            tasks_from: copies.yml
+          vars:
+            upgrade_copy_targets:
+              - {storage: default, host: 127.0.0.1, dataset: tank}
+              - {storage: strict, host: 127.0.0.1, dataset: tank, max_age_hours: 3}
+
+        - name: Require that only the target with the shorter limit refuses it
+          ansible.builtin.assert:
+            that: upgrade_state.pulled == ['default:vm-1-disk-0']
       always:
         - name: Remove the stand-in commands
           ansible.builtin.file:

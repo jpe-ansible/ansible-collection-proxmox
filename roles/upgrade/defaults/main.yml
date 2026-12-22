@@ -41,6 +41,7 @@ upgrade_backup_server_vmid: null
 
 # Datasets on other nodes that hold pulled snapshots: a list of
 # {storage: <storage of the disks here>, host: <inventory host>, dataset: <parent of the copies>}.
+# An entry may set its own `max_age_hours`; the default is `upgrade_copy_max_age_hours`.
 upgrade_copy_targets: []
 
 # DNS servers that must resolve this name.
