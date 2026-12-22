@@ -1,0 +1,40 @@
+---
+namespace: jacobpevans
+name: proxmox
+version: 0.0.0  # x-release-please-version
+readme: README.md
+authors:
+  - jpe-ansible
+description: Configure and upgrade Proxmox VE nodes.
+license:
+  - Apache-2.0
+dependencies:
+  community.general: ">=10.0.0"
+tags:
+  - infrastructure
+  - linux
+  - proxmox
+  - virtualization
+repository: https://github.com/jpe-ansible/ansible-collection-proxmox
+issues: https://github.com/jpe-ansible/ansible-collection-proxmox/issues
+build_ignore:
+  - "*.tar.gz"
+  - .DS_Store
+  - .token-limits.yaml
+  - .gitleaksignore
+  - .worktrees
+  - .direnv
+  - .github
+  - .envrc
+  - .ansible
+  - .ansible-lint
+  - .yamllint
+  - .markdownlint-cli2.yaml
+  - .pre-commit-config.yaml
+  - .readme-validator.yaml
+  - .release-please-manifest.json
+  - release-please-config.json
+  - renovate.json
+  - flake.nix
+  - flake.lock
+  - tests
