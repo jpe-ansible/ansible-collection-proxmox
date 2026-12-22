@@ -1,0 +1,31 @@
+---
+- name: Hold later runs and send one message
+  vars:
+    upgrade_failure: >-
+      Upgrade of {{ inventory_hostname }} stopped at "{{ ansible_failed_task.name }}":
+      {{ ansible_failed_result.results | default([ansible_failed_result]) | selectattr('failed', 'defined') | selectattr('failed')
+         | map(attribute='msg', default='see the log') | join('; ') }}
+  block:
+    - name: Set the hold flag when the node was changed
+      ansible.builtin.command:
+        cmd: "tee {{ upgrade_hold_file }}"
+        stdin: "{{ upgrade_failure }}"
+      delegate_to: "{{ upgrade_hold_writer }}"
+      when: upgrade_started | default(false)
+      changed_when: true
+  always:
+    # The run that set an existing flag has already sent its message.
+    - name: Send one message
+      ansible.builtin.uri:
+        url: "{{ upgrade_notify_url }}"
+        method: POST
+        body: "{{ upgrade_failure }}"
+      delegate_to: localhost
+      become: false
+      when:
+        - upgrade_notify_url | length > 0
+        - not upgrade_state.hold | default('')
+
+- name: Fail the run
+  ansible.builtin.fail:
+    msg: "{{ 'Later runs refuse until ' ~ upgrade_hold_file ~ ' is removed.' if upgrade_started | default(false) else 'Nothing was changed.' }}"

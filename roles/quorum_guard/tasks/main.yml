@@ -1,0 +1,23 @@
+---
+- name: Wait until every expected vote is present
+  ansible.builtin.command: pvecm status
+  register: quorum_guard_status
+  until:
+    - quorum_guard_status.stdout is search('Quorate. +Yes')
+    - >-
+      quorum_guard_status.stdout | regex_findall('Total votes. +([0-9]+)')
+      == quorum_guard_status.stdout | regex_findall('Highest expected. +([0-9]+)')
+  retries: "{{ quorum_guard_retries }}"
+  delay: "{{ quorum_guard_delay }}"
+  changed_when: false
+  check_mode: false
+
+- name: Require spare votes
+  ansible.builtin.assert:
+    that: quorum_guard_headroom | int >= quorum_guard_min_headroom
+    fail_msg: "The cluster can lose {{ quorum_guard_headroom }} votes; {{ quorum_guard_min_headroom }} required."
+    success_msg: "The cluster can lose {{ quorum_guard_headroom }} votes."
+  vars:
+    quorum_guard_headroom: >-
+      {{ (quorum_guard_status.stdout | regex_findall('Total votes. +([0-9]+)') | first | int)
+         - (quorum_guard_status.stdout | regex_findall('Quorum. +([0-9]+)') | first | int) }}

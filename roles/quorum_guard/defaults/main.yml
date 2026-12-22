@@ -1,0 +1,7 @@
+---
+# Votes the cluster must be able to lose and stay quorate. A node that restarts takes one.
+quorum_guard_min_headroom: 1
+
+# How long to wait for every expected vote.
+quorum_guard_retries: 60
+quorum_guard_delay: 10

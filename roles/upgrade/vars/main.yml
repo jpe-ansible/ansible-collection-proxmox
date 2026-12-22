@@ -1,0 +1,110 @@
+---
+upgrade_before_file: /var/lib/pve-upgrade-guests.json
+upgrade_semaphore_busy: [waiting, starting, running, stopping]
+
+# Read-only commands. JSON output is parsed, other output stays text.
+upgrade_reads:
+  hold: [find, "{{ upgrade_hold_file | dirname }}", -maxdepth, "1", -name, "{{ upgrade_hold_file | basename }}"]
+  cluster: [pvesh, get, /cluster/status, --output-format, json]
+  votes: [pvecm, status]
+  ha: [pvesh, get, /cluster/ha/status/current, --output-format, json]
+  options: [pvesh, get, /cluster/options, --output-format, json]
+  tasks: [pvesh, get, /cluster/tasks, --output-format, json]
+  replication: [pvesh, get, /nodes/localhost/replication, --output-format, json]
+  guests: [pvesh, get, /cluster/resources, --type, vm, --output-format, json]
+  pools: [zpool, status, -j, --json-int, --json-flat-vdevs, -L, -P]
+  disks: [lsblk, --json, --list, --paths, --output, "NAME,PKNAME"]
+  root: [findmnt, --json, --bytes, --output, AVAIL, /]
+  clock: [timedatectl, show, --property, NTPSynchronized, --value]
+
+upgrade_reads_after:
+  version: [pveversion]
+  restart: [needrestart, -b, -r, l]
+  before: [find, "{{ upgrade_before_file | dirname }}", -maxdepth, "1", -name, "{{ upgrade_before_file | basename }}", -exec, cat, "{}", +]
+
+upgrade_gates: [hold, nodes, votes, ha, ha_policy, pools, disks, root, clock, idle, replication, copies, dns, events]
+upgrade_checks: [release, kernel, nodes, votes, ha, pools, clock, replication, guests, dns]
+
+# Consoles are the only Proxmox VE tasks that may stay open.
+upgrade_console_tasks: [spiceproxy, spiceshell, termproxy, vncproxy, vncshell]
+upgrade_active_tasks: "{{ upgrade_state.tasks | rejectattr('endtime', 'defined') | rejectattr('type', 'in', upgrade_console_tasks) }}"
+
+# needrestart: the running kernel is not the expected one, or microcode is pending.
+upgrade_kernel_pattern: "NEEDRESTART-(KSTA: [^1]|UCSTA: 2)"
+
+upgrade_node: "{{ upgrade_state.cluster | selectattr('local', 'defined') | selectattr('local', 'eq', 1) | map(attribute='name') | first }}"
+upgrade_guests: "{{ upgrade_state.guests | selectattr('node', 'eq', upgrade_node) }}"
+upgrade_pools: "{{ upgrade_state.pools.pools.values() }}"
+upgrade_leaves: >-
+  {{ upgrade_pools | map(attribute='vdevs') | map('dict2items') | flatten | map(attribute='value')
+     | rejectattr('vdevs', 'defined') | map(attribute='name') | unique }}
+upgrade_leaf_devices: "{{ upgrade_state.disks.blockdevices | selectattr('name', 'in', upgrade_leaves) }}"
+upgrade_pool_disks: >-
+  {{ (upgrade_leaf_devices | map(attribute='pkname') | select
+      + upgrade_leaf_devices | rejectattr('pkname') | map(attribute='name')
+      + upgrade_leaves | difference(upgrade_leaf_devices | map(attribute='name'))) | unique }}
+
+# Attached disks as {<storage>:<volume>: <guest ID>}, read from the lines of the guest configurations.
+upgrade_disk_pattern: '^.*/([0-9]+)[.]conf:[a-z0-9]+: ([^/:,]+):(?:[^,/]+/)?([^,/]+).*$'
+upgrade_disk_lines: "{{ upgrade_state.configs | reject('search', 'media=cdrom') | select('match', upgrade_disk_pattern) }}"
+upgrade_disks: >-
+  {{ dict(upgrade_disk_lines | map('regex_replace', upgrade_disk_pattern, '\2:\3')
+          | zip(upgrade_disk_lines | map('regex_replace', upgrade_disk_pattern, '\1') | map('int'))) }}
+
+# Copies on other nodes: guests with a backup, disks with a healthy replication job.
+upgrade_copy_since: "{{ now().timestamp() - upgrade_copy_max_age_hours * 3600 }}"
+upgrade_backed_up: >-
+  {{ [] if upgrade_guests | selectattr('vmid', 'eq', upgrade_backup_server_vmid)
+     else upgrade_state.backups | selectattr('ctime', 'gt', upgrade_copy_since | float) | map(attribute='vmid') }}
+upgrade_replicated: >-
+  {{ upgrade_disk_lines | reject('search', 'replicate=0')
+     | select('search', '/(' ~ upgrade_state.replication | rejectattr('fail_count', 'gt', 0)
+                               | selectattr('last_sync', 'gt', upgrade_copy_since | float) | map(attribute='guest') | join('|') ~ ')[.]conf:')
+     | map('regex_replace', upgrade_disk_pattern, '\2:\3') }}
+
+# One list of problems per gate or check, empty when it passes.
+upgrade_problem_hold: "{{ [upgrade_state.hold] | select }}"
+upgrade_problem_nodes: >-
+  {{ upgrade_state.cluster | selectattr('type', 'eq', 'node') | rejectattr('online', 'eq', 1) | map(attribute='name')
+     + upgrade_state.cluster | selectattr('type', 'eq', 'cluster') | rejectattr('quorate', 'eq', 1) | map(attribute='name') }}
+upgrade_problem_votes: >-
+  {{ [] if upgrade_state.votes | regex_findall('Total votes: +([0-9]+)')
+           == upgrade_state.votes | regex_findall('Highest expected: +([0-9]+)') else ['votes are missing'] }}
+upgrade_problem_ha: >-
+  {{ upgrade_state.ha | selectattr('type', 'eq', 'service') | selectattr('state', 'in', ['error', 'fence', 'recovery']) | map(attribute='sid')
+     + upgrade_state.ha | selectattr('type', 'eq', 'quorum') | rejectattr('status', 'eq', 'OK') | map(attribute='status') }}
+upgrade_problem_ha_policy: >-
+  {{ [upgrade_state.options.ha.shutdown_policy | default('conditional')] | reject('eq', upgrade_ha_shutdown_policy) }}
+upgrade_problem_pools: >-
+  {{ upgrade_pools | rejectattr('state', 'eq', 'ONLINE') | map(attribute='name')
+     + upgrade_pools | selectattr('scan_stats', 'defined') | selectattr('scan_stats.state', 'eq', 'SCANNING')
+       | selectattr('scan_stats.scrub_pause', 'eq', 0) | map(attribute='name') }}
+upgrade_problem_disks: >-
+  {{ ((upgrade_state.smart | rejectattr('smart_status', 'defined') if upgrade_smart_required else [])
+      + upgrade_state.smart | selectattr('smart_status', 'defined') | rejectattr('smart_status.passed')
+      + upgrade_state.smart | selectattr('ata_smart_attributes', 'defined') | subelements('ata_smart_attributes.table')
+        | selectattr('1.id', 'eq', 197) | selectattr('1.raw.value', 'gt', 0) | map('first'))
+     | map(attribute='smartctl.argv') | map('last') | unique }}
+upgrade_problem_root: >-
+  {{ upgrade_state.root.filesystems | map(attribute='avail') | map('int') | select('lt', upgrade_root_min_free_gib * 1024**3) }}
+upgrade_problem_clock: "{{ [upgrade_state.clock] | reject('eq', 'yes') }}"
+upgrade_problem_idle: >-
+  {{ upgrade_active_tasks | map(attribute='upid')
+     + upgrade_state.jobs | selectattr('status', 'in', upgrade_semaphore_busy)
+       | rejectattr('id', 'eq', semaphore_vars.task_details.id | default(0) | int) | map(attribute='id') }}
+upgrade_problem_replication: "{{ upgrade_state.replication | selectattr('fail_count', 'gt', 0) | map(attribute='id') }}"
+upgrade_problem_copies: >-
+  {{ upgrade_guests | map(attribute='vmid') | difference(upgrade_backup_exempt_vmids) | difference(upgrade_backed_up)
+     | difference(upgrade_disks.values() | difference(upgrade_disks | dict2items
+                  | rejectattr('key', 'in', upgrade_state.pulled + upgrade_replicated) | map(attribute='value'))) | sort }}
+upgrade_problem_dns: >-
+  {{ (upgrade_state.dns | rejectattr('rc', 'eq', 0) + upgrade_state.dns | rejectattr('stdout')) | map(attribute='item') | unique }}
+upgrade_problem_events: >-
+  {{ upgrade_state.events | select('search', upgrade_event_log_pattern)
+     | map('regex_replace', '^([^,]+),([0-9]+)/([0-9]+)/([0-9]+),', '\4-\2-\3 \1,') | select('match', '[0-9]{4}-')
+     | select('gt', '%Y-%m-%d' | strftime(now().timestamp() - upgrade_event_log_days * 86400)) }}
+upgrade_problem_release: "{{ [upgrade_state.version] | reject('match', 'pve-manager/' ~ upgrade_release | regex_escape ~ '[.]') }}"
+upgrade_problem_kernel: "{{ upgrade_state.restart | regex_findall(upgrade_kernel_pattern) }}"
+upgrade_problem_guests: >-
+  {{ upgrade_state.before | default([], true)
+     | difference(upgrade_guests | selectattr('status', 'eq', 'running') | map(attribute='vmid')) }}

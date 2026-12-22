@@ -1,0 +1,4 @@
+---
+- name: Write the boot configuration
+  ansible.builtin.command: proxmox-boot-tool refresh
+  changed_when: true

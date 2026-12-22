@@ -1,0 +1,27 @@
+---
+- name: "Stop a run, changed: {{ test_started }}"
+  block:
+    - name: Fail
+      ansible.builtin.fail:
+        msg: broken
+
+    - name: Not reached
+      ansible.builtin.meta: noop
+  rescue:
+    - name: Handle the failure
+      block:
+        - name: Stop
+          ansible.builtin.include_role:
+            name: upgrade
+            tasks_from: stop.yml
+          vars:
+            upgrade_started: "{{ test_started }}"
+      rescue:
+        - name: Look for the hold flag
+          ansible.builtin.stat:
+            path: "{{ upgrade_hold_file }}"
+          register: test_hold
+
+        - name: Require the flag only after a change
+          ansible.builtin.assert:
+            that: test_hold.stat.exists == test_started

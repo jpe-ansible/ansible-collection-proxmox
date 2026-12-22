@@ -1,0 +1,210 @@
+---
+- name: Test the supporting roles with stand-in commands
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    quorum_guard_retries: 1
+    quorum_guard_delay: 0
+    test_snapshots: "{{ ['a@pre-upgrade-20260101T000000', 'a@manual', 'a@pre-upgrade-20260102T000000', 'a@pre-upgrade-20260103T000000'] }}"
+  tasks:
+    - name: Create a directory for the stand-in commands
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Test in that directory
+      environment:
+        PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Create the stand-in commands
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/{{ item.key }}"
+            content: "#!/bin/sh\n{{ item.value }}\n"
+            mode: "0755"
+          loop: "{{ test_commands | dict2items }}"
+          loop_control:
+            label: "{{ item.key }}"
+          vars:
+            test_commands:
+              pvecm: "cat {{ test_bin.path }}/votes"
+              zpool: "echo a version - default"
+              zfs: |-
+                echo "$@" >> {{ test_bin.path }}/zfs.log
+                for last; do :; done
+                case "$*" in
+                  *"-s creation"*) printf '%s\n' {{ test_snapshots | join(' ') }} ;;
+                  "list "*) echo {{ test_snapshots | join(' ') }} | grep -qwF "$last" ;;
+                esac
+
+        - name: Describe a cluster of four with every vote
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/votes"
+            content: "Highest expected: 4\nTotal votes:      4\nQuorum:           3\nQuorate:          Yes\n"
+            mode: "0644"
+
+        - name: Accept one spare vote
+          ansible.builtin.include_role:
+            name: quorum_guard
+
+        - name: Refuse when two spare votes are required
+          block:
+            - name: Require two
+              ansible.builtin.include_role:
+                name: quorum_guard
+              vars:
+                quorum_guard_min_headroom: 2
+          rescue:
+            - name: Record the refusal
+              ansible.builtin.set_fact:
+                test_headroom_refused: true
+
+        - name: Remove one vote
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/votes"
+            content: "Highest expected: 4\nTotal votes:      3\nQuorum:           3\nQuorate:          Yes\n"
+            mode: "0644"
+
+        - name: Refuse when a vote is missing
+          block:
+            - name: Require every vote
+              ansible.builtin.include_role:
+                name: quorum_guard
+              vars:
+                quorum_guard_min_headroom: 0
+          rescue:
+            - name: Record the refusal of the missing vote
+              ansible.builtin.set_fact:
+                test_vote_refused: true
+
+        - name: Require both refusals
+          ansible.builtin.assert:
+            that:
+              - test_headroom_refused | default(false)
+              - test_vote_refused | default(false)
+
+        - name: Snapshot and keep two
+          ansible.builtin.include_role:
+            name: snapshot
+          vars:
+            snapshot_dataset: a
+            snapshot_keep: 2
+
+        - name: Read what the zfs command was asked to do
+          ansible.builtin.slurp:
+            src: "{{ test_bin.path }}/zfs.log"
+          register: test_zfs
+
+        - name: Require one new snapshot and only the oldest one of this role removed
+          ansible.builtin.assert:
+            that:
+              - test_calls | select('match', 'snapshot .*a@pre-upgrade-') | length == 1
+              - test_calls | select('match', 'destroy') == ['destroy a@pre-upgrade-20260101T000000']
+          vars:
+            test_calls: "{{ (test_zfs.content | b64decode).splitlines() }}"
+      always:
+        - name: Remove the stand-in commands
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent
+
+    - name: Require the power limit only when it is set
+      ansible.builtin.assert:
+        that:
+          - "'-pl' not in lookup('ansible.builtin.template', test_unit, template_vars={'nvidia_driver_power_limit_w': none})"
+          - "'nvidia-smi -pl 200' in lookup('ansible.builtin.template', test_unit, template_vars={'nvidia_driver_power_limit_w': 200})"
+      vars:
+        test_unit: "{{ playbook_dir }}/../roles/nvidia_driver/templates/nvidia-boot.service.j2"
+
+    - name: Collect the state from command output
+      ansible.builtin.include_role:
+        name: upgrade
+        tasks_from: state.yml
+      vars:
+        upgrade_reads:
+          hold: [echo]
+          clock: [echo, "yes"]
+          cluster: [echo, '[{"name": "node-a"}]']
+          pools: [echo, '{"pools": {}}']
+          disks: [echo, '{"blockdevices": []}']
+        # A closed port: only the gates may ask Semaphore.
+        upgrade_semaphore_url: http://127.0.0.1:9
+
+    - name: Require parsed JSON, trimmed text and empty optional parts
+      ansible.builtin.assert:
+        that:
+          - upgrade_state.hold == ''
+          - upgrade_state.clock == 'yes'
+          - upgrade_state.cluster[0].name == 'node-a'
+          - upgrade_state.dns + upgrade_state.events + upgrade_state.smart == []
+
+    - name: Refuse when a service does not answer
+      block:
+        - name: Ask a closed port
+          ansible.builtin.include_role:
+            name: upgrade
+            tasks_from: state.yml
+          vars:
+            upgrade_reads: {}
+            upgrade_wait_retries: 0
+            upgrade_health_urls: [{url: "http://127.0.0.1:9/"}]
+
+        - name: Record that it was accepted
+          ansible.builtin.set_fact:
+            test_service_accepted: true
+      rescue:
+        - name: Require that the service was the reason
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Wait until every service answers'
+
+    - name: Require the refusal of the service
+      ansible.builtin.assert:
+        that: test_service_accepted is not defined
+
+    - name: Test the files of an upgrade run
+      vars:
+        upgrade_hold_file: "{{ test_run.path }}/hold"
+        upgrade_hold_writer: localhost
+        test_cluster: [{type: node, name: node-a, local: 1}]
+        test_first: {vmid: 1, node: node-a, status: running}
+        test_second: {vmid: 2, node: node-a, status: running}
+      block:
+        - name: Create a directory for the files
+          ansible.builtin.tempfile:
+            state: directory
+          register: test_run
+
+        - name: Remember the guests in a run that is killed and in the next one
+          ansible.builtin.include_role:
+            name: upgrade
+            tasks_from: remember.yml
+          vars:
+            upgrade_before_file: "{{ test_run.path }}/before"
+            upgrade_state: {cluster: "{{ test_cluster }}", guests: "{{ test_guests }}"}
+          loop: [["{{ test_first }}", "{{ test_second }}"], ["{{ test_first }}"]]
+          loop_control:
+            loop_var: test_guests
+
+        - name: Stop before and after the first change
+          ansible.builtin.include_tasks: tasks/stop.yml
+          loop: [false, true]
+          loop_control:
+            loop_var: test_started
+
+        - name: Require the first list
+          ansible.builtin.assert:
+            that: lookup('ansible.builtin.file', test_run.path ~ '/before') | from_json == [1, 2]
+      always:
+        - name: Remove the files
+          ansible.builtin.file:
+            path: "{{ test_run.path }}"
+            state: absent
+
+    - name: Require the removal of old packages before the upgrade, so the running kernel stays
+      ansible.builtin.assert:
+        that: test_apt | select('in', ['autoremove', 'upgrade']) | list == ['autoremove', 'upgrade']
+      vars:
+        test_apt: >-
+          {{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/upgrade/tasks/packages.yml') | from_yaml | map('dict2items') | flatten
+             | selectattr('key', 'eq', 'ansible.builtin.apt') | map(attribute='value') | map('list') | flatten }}

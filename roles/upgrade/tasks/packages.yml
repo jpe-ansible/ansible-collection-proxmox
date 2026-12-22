@@ -1,0 +1,52 @@
+---
+- name: Create the needrestart configuration directory
+  ansible.builtin.file:
+    path: /etc/needrestart/conf.d
+    state: directory
+    mode: "0755"
+
+- name: Let needrestart only list, never restart
+  ansible.builtin.copy:
+    dest: /etc/needrestart/conf.d/list-only.conf
+    content: |
+      $nrconf{restart} = 'l';
+    mode: "0644"
+
+- name: Install needrestart
+  ansible.builtin.apt:
+    name: needrestart
+    update_cache: true
+
+- name: Read the Proxmox VE release on offer
+  ansible.builtin.command: apt-cache policy pve-manager
+  register: upgrade_candidate
+  changed_when: false
+  check_mode: false
+
+- name: Require the expected Proxmox VE release
+  ansible.builtin.assert:
+    that: "upgrade_candidate.stdout is search('Candidate: ' ~ upgrade_release | regex_escape ~ '[.]')"
+    fail_msg: "The repositories do not offer Proxmox VE {{ upgrade_release }}."
+
+- name: Remove a kernel pin so the newest kernel boots
+  ansible.builtin.command:
+    cmd: proxmox-boot-tool kernel unpin
+    removes: /etc/kernel/proxmox-boot-pin
+  notify: Write the boot configuration
+
+- name: Boot the newest kernel from now on
+  ansible.builtin.meta: flush_handlers
+
+# Before the upgrade, so the kernel that runs now stays installed until the next run, as the way back.
+- name: Remove old kernels and unused packages
+  ansible.builtin.apt:
+    autoremove: true
+
+- name: Upgrade all packages
+  ansible.builtin.apt:
+    upgrade: dist
+
+- name: Install the NVIDIA driver
+  ansible.builtin.include_role:
+    name: nvidia_driver
+  when: upgrade_nvidia_driver

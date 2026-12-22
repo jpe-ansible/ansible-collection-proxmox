@@ -1,0 +1,8 @@
+---
+# An existing list comes from a run that did not finish, so it is the complete one.
+- name: Remember which guests run
+  ansible.builtin.copy:
+    dest: "{{ upgrade_before_file }}"
+    content: "{{ upgrade_guests | selectattr('status', 'eq', 'running') | map(attribute='vmid') | to_json }}"
+    mode: "0644"
+    force: false

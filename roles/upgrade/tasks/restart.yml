@@ -1,0 +1,40 @@
+---
+- name: Ask needrestart what still runs an old version
+  ansible.builtin.command:
+    argv: "{{ upgrade_reads_after.restart }}"
+  register: upgrade_needrestart
+  changed_when: false
+
+- name: Read the boot time
+  ansible.builtin.command: uptime -s
+  register: upgrade_booted
+  changed_when: false
+
+- name: Find packages installed since the boot
+  ansible.builtin.command:
+    argv: [find, /var/lib/dpkg/info, -name, "*.list", -newermt, "{{ upgrade_booted.stdout }}", -printf, '%f\n']
+  register: upgrade_installed
+  changed_when: false
+
+- name: Require the kernel modules for the next kernel
+  ansible.builtin.command:
+    argv: [dkms, status, -m, "{{ item }}", -k, "{{ upgrade_needrestart.stdout | regex_findall('NEEDRESTART-KEXP: (.+)') | first }}"]
+  loop: "{{ upgrade_dkms_modules }}"
+  register: upgrade_dkms
+  failed_when: "': installed' not in upgrade_dkms.stdout"
+  changed_when: false
+
+- name: Restart the node
+  when: >-
+    upgrade_needrestart.stdout is search(upgrade_kernel_pattern ~ '|NEEDRESTART-(SVC|CONT|PID):')
+    or upgrade_installed.stdout_lines | map('regex_replace', '(:[a-z0-9]+)?[.]list$', '') | intersect(upgrade_reboot_packages) | length > 0
+  block:
+    - name: Restart in two minutes, after this run has ended
+      ansible.builtin.command: shutdown -r +2
+      when: upgrade_reboot_deferred
+      changed_when: true
+
+    - name: Restart now and wait for the node
+      ansible.builtin.reboot:
+        reboot_timeout: "{{ upgrade_reboot_timeout }}"
+      when: not upgrade_reboot_deferred

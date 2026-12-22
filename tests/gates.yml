@@ -1,0 +1,157 @@
+---
+- name: Test the gates and checks of the upgrade role
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    test_now: "{{ now().timestamp() | int }}"
+    upgrade_backup_exempt_vmids: [105]
+    upgrade_backup_server_vmid: 200
+    upgrade_event_log_pattern: (?i)uncorrectable
+    test_healthy:
+      hold: ""
+      cluster:
+        - {type: cluster, name: lab, nodes: 2, quorate: 1}
+        - {type: node, name: node-a, online: 1, local: 1}
+        - {type: node, name: node-b, online: 1, local: 0}
+      votes: "Quorate:          Yes\nHighest expected: 4\nTotal votes:      4\nQuorum:           3"
+      ha:
+        - {type: quorum, status: OK}
+        - {type: service, sid: "ct:101", state: started}
+      options: {ha: {shutdown_policy: freeze}}
+      tasks:
+        - {type: vzdump, upid: ended, node: node-a, endtime: 1, status: OK}
+        - {type: vncshell, upid: console, node: node-a}
+      replication: [{id: 103-0, guest: 103, fail_count: 0, last_sync: "{{ test_now | int - 600 }}"}]
+      guests:
+        - {vmid: 101, node: node-a, status: running}
+        - {vmid: 102, node: node-b, status: running}
+        - {vmid: 103, node: node-a, status: running}
+        - {vmid: 104, node: node-a, status: stopped}
+        - {vmid: 105, node: node-a, status: stopped}
+        - {vmid: 200, node: node-b, status: running}
+      # A paused scrub, a partition on a disk and a whole disk without partitions.
+      pools:
+        pools:
+          tank:
+            name: tank
+            state: ONLINE
+            scan_stats: {function: SCRUB, state: SCANNING, scrub_pause: 1700000000}
+            vdevs:
+              tank: {name: tank, vdevs: {}}
+              /dev/sda3: {name: /dev/sda3}
+              /dev/sdb: {name: /dev/sdb}
+      disks: {blockdevices: [{name: /dev/sda, pkname: null}, {name: /dev/sda3, pkname: /dev/sda}, {name: /dev/sdb, pkname: null}]}
+      smart:
+        - smartctl: {argv: [smartctl, /dev/sda]}
+          smart_status: {passed: true}
+          ata_smart_attributes: {table: [{id: 5, raw: {value: 8}}, {id: 197, raw: {value: 0}}]}
+        - {smartctl: {argv: [smartctl, /dev/nvme0n1]}, smart_status: {passed: true}}
+      root: {filesystems: [{avail: 20000000000}]}
+      clock: "yes"
+      jobs: [{id: 7, status: success}]
+      backups: [{vmid: 101, ctime: "{{ test_now | int - 3600 }}"}]
+      # 101 has a backup, 103 a replication job, 104 (a linked clone) a pulled snapshot, 105 is exempt.
+      configs:
+        - "/etc/pve/local/lxc/101.conf:rootfs: local:subvol-101-disk-0,size=8G"
+        - "/etc/pve/local/lxc/103.conf:rootfs: local:subvol-103-disk-0,size=8G"
+        - "/etc/pve/local/lxc/103.conf:mp0: /srv/media,mp=/media"
+        - "/etc/pve/local/qemu-server/104.conf:scsi0: local:base-9000-disk-0/vm-104-disk-0,size=8G"
+        - "/etc/pve/local/qemu-server/104.conf:ide2: none,media=cdrom"
+      pulled: ["local:vm-104-disk-0"]
+      dns: [{item: 192.0.2.1, rc: 0, stdout: 192.0.2.9}]
+      events:
+        - 1,Pre-Init,Memory,Uncorrectable ECC,Asserted
+        - 2a0,01/31/2020,08:00:00 AM UTC,Memory,Uncorrectable ECC,Asserted
+        - "2a1,{{ now(fmt='%m/%d/%Y') }},08:00:00 AM UTC,Drive Slot,Drive Present (),Asserted"
+      version: pve-manager/9.3.1/abc (running kernel 7.0.14-20-pve)
+      restart: "NEEDRESTART-KSTA: 1\nNEEDRESTART-UCSTA: 1\nNEEDRESTART-SESS: root @ session #1"
+      before: [101, 103]
+    test_event: "2a2,{{ now(fmt='%m/%d/%Y') }},08:00:00 AM UTC,Memory,Uncorrectable ECC,Asserted"
+    test_cases:
+      - {gate: hold, name: hold flag is set, state: {hold: /etc/pve/upgrade-hold}, problem: /etc/pve/upgrade-hold}
+      - {gate: nodes, name: a node is offline, state: {cluster: [{type: node, name: node-b, online: 0}]}, problem: node-b}
+      - {gate: nodes, name: cluster has no quorum, state: {cluster: [{type: cluster, name: lab, quorate: 0}]}, problem: lab}
+      - {gate: votes, name: a vote is missing, state: {votes: "Highest expected: 5\nTotal votes:      4"}, problem: votes are missing}
+      - {gate: ha, name: an HA service has an error, state: {ha: [{type: service, sid: "ct:101", state: error}]}, problem: "ct:101"}
+      - {gate: ha_policy, name: HA policy moves guests, state: {options: {ha: {shutdown_policy: migrate}}}, problem: migrate}
+      - {gate: pools, name: a pool is degraded, state: {pools: {pools: {tank: {state: DEGRADED}}}}, problem: tank}
+      - {gate: pools, name: a scrub runs, state: {pools: {pools: {tank: {scan_stats: {scrub_pause: 0}}}}}, problem: tank}
+      - gate: disks
+        name: a disk has pending sectors
+        state: {smart: [{smartctl: {argv: [/dev/sde]}, smart_status: {passed: true}, ata_smart_attributes: {table: [{id: 197, raw: {value: 24}}]}}]}
+        problem: /dev/sde
+      - {gate: disks, name: a disk reports no health, state: {smart: [{smartctl: {argv: [/dev/sdb]}}]}, problem: /dev/sdb}
+      - {gate: disks, name: a disk fails SMART, state: {smart: [{smartctl: {argv: [/dev/sdc]}, smart_status: {passed: false}}]}, problem: /dev/sdc}
+      - {gate: root, name: root filesystem is nearly full, state: {root: {filesystems: [{avail: 1000}]}}, problem: "1000"}
+      - {gate: clock, name: clock is not synchronized, state: {clock: "no"}, problem: "no"}
+      - {gate: idle, name: a backup runs, state: {tasks: [{type: vzdump, upid: "UPID:1"}]}, problem: "UPID:1"}
+      - {gate: idle, name: a Semaphore task runs, state: {jobs: [{id: 8, status: running}]}, problem: "8"}
+      - {gate: replication, name: a replication fails, state: {replication: [{id: 103-0, guest: 103, fail_count: 2, last_sync: 1}]}, problem: 103-0}
+      - {gate: copies, name: a backup is too old, state: {backups: [{vmid: 101, ctime: 1}]}, problem: "101"}
+      - gate: copies
+        name: the backup server runs on this node
+        state: {guests: [{vmid: 101, node: node-a}, {vmid: 105, node: node-a}, {vmid: 200, node: node-a}]}
+        problem: 101, 200
+      - {gate: copies, name: a new guest is on no list, state: {guests: [{vmid: 106, node: node-a}]}, problem: "106"}
+      - gate: copies
+        name: the replication job is stale
+        state: {replication: [{id: 103-0, guest: 103, fail_count: 0, last_sync: 1}]}
+        problem: "103"
+      - gate: copies
+        name: one disk is left out of the replication job
+        state: {configs: "{{ test_healthy.configs + ['/etc/pve/local/lxc/103.conf:mp1: local:subvol-103-disk-1,mp=/data,replicate=0'] }}"}
+        problem: "103"
+      - {gate: copies, name: the pull target has no fresh snapshot, state: {pulled: []}, problem: "104"}
+      - {gate: dns, name: a DNS server is silent, state: {dns: [{item: 192.0.2.1, rc: 9, stdout: timed out}]}, problem: 192.0.2.1}
+      - gate: events
+        name: the BMC logged a memory error today
+        state: {events: ["{{ test_event }}"]}
+        problem: "{{ now(fmt='%Y-%m-%d') }} 2a2,08:00:00 AM UTC,Memory,Uncorrectable ECC,Asserted"
+      - {gate: release, name: the old release runs, state: {version: pve-manager/9.2.6/abc}, problem: pve-manager/9.2.6/abc}
+      - {gate: kernel, name: a new kernel waits, state: {restart: "NEEDRESTART-KSTA: 3"}, problem: "KSTA: 3"}
+      - {gate: guests, name: a guest stays stopped, state: {guests: [{vmid: 103, node: node-a, status: running}]}, problem: "101"}
+  tasks:
+    - name: Accept a healthy cluster
+      ansible.builtin.include_role:
+        name: upgrade
+        tasks_from: assert.yml
+      vars:
+        upgrade_required: "{{ (test_cases | map(attribute='gate') + ['ha']) | unique }}"
+        upgrade_state: "{{ test_healthy }}"
+
+    - name: Refuse every broken state
+      ansible.builtin.include_tasks: tasks/refuse.yml
+      loop: "{{ test_cases }}"
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
+    - name: Require that no broken state was accepted
+      ansible.builtin.assert:
+        that: test_accepted | default([]) | length == 0
+        fail_msg: "Accepted: {{ test_accepted | default([]) | join(', ') }}"
+
+    - name: Read the defined gates and checks
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../roles/upgrade/vars/main.yml"
+        name: test_role
+
+    - name: Require a test for every gate and check
+      ansible.builtin.assert:
+        that: (test_role.upgrade_gates + test_role.upgrade_checks) | difference(test_cases | map(attribute='gate')) | length == 0
+
+    - name: Find the disks behind the pool members
+      ansible.builtin.include_role:
+        name: upgrade
+        tasks_from: assert.yml
+        public: true
+      vars:
+        upgrade_required: []
+        upgrade_state: "{{ test_healthy }}"
+
+    - name: Require whole disks
+      ansible.builtin.assert:
+        that: upgrade_pool_disks | sort == ['/dev/sda', '/dev/sdb']
+      vars:
+        upgrade_state: "{{ test_healthy }}"
