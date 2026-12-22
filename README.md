@@ -4,11 +4,11 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 
 | Role | Does |
 | --- | --- |
-| `repositories` | Declares the apt sources from one list |
-| `quorum_guard` | Waits for every vote and requires votes to spare |
-| `snapshot` | Snapshots the root dataset and keeps the newest few |
-| `nvidia_driver` | Installs one exact version of the NVIDIA open driver |
-| `upgrade` | Upgrades one node: gates, snapshot, packages, restart, after checks |
+| [repositories](roles/repositories/README.md) | Declares the apt sources from one list |
+| [quorum_guard](roles/quorum_guard/README.md) | Waits for every vote and requires votes to spare |
+| [snapshot](roles/snapshot/README.md) | Snapshots the root dataset and keeps the newest few |
+| [nvidia_driver](roles/nvidia_driver/README.md) | Installs one exact version of the NVIDIA open driver |
+| [upgrade](roles/upgrade/README.md) | Upgrades one node: gates, snapshot, packages, restart, after checks |
 
 ## Install
 
