@@ -22,7 +22,7 @@ upgrade_reads_after:
   restart: [needrestart, -b, -r, l]
   before: [find, "{{ upgrade_before_file | dirname }}", -maxdepth, "1", -name, "{{ upgrade_before_file | basename }}", -exec, cat, "{}", +]
 
-upgrade_gates: [hold, nodes, votes, ha, ha_policy, pools, disks, root, clock, idle, replication, copies, dns, events]
+upgrade_gates: [hold, nodes, votes, ha, ha_policy, pools, disks, root, clock, idle, replication, copies, metrics, dns, events]
 upgrade_checks: [release, kernel, nodes, votes, ha, pools, clock, replication, guests, dns]
 
 # Consoles are the only Proxmox VE tasks that may stay open.
@@ -97,6 +97,7 @@ upgrade_problem_copies: >-
   {{ upgrade_guests | map(attribute='vmid') | difference(upgrade_backup_exempt_vmids) | difference(upgrade_backed_up)
      | difference(upgrade_disks.values() | difference(upgrade_disks | dict2items
                   | rejectattr('key', 'in', upgrade_state.pulled + upgrade_replicated) | map(attribute='value'))) | sort }}
+upgrade_problem_metrics: "{{ upgrade_state.metrics | rejectattr('json.data.result') | map(attribute='item.name') }}"
 upgrade_problem_dns: >-
   {{ (upgrade_state.dns | rejectattr('rc', 'eq', 0) + upgrade_state.dns | rejectattr('stdout')) | map(attribute='item') | unique }}
 upgrade_problem_events: >-

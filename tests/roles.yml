@@ -162,6 +162,39 @@
       ansible.builtin.assert:
         that: test_service_accepted is not defined
 
+    - name: Skip the metrics without a server
+      ansible.builtin.include_role:
+        name: upgrade
+        tasks_from: metrics.yml
+      vars:
+        upgrade_metrics_required: [{name: backup-age, query: up}]
+
+    - name: Require that nothing was asked
+      ansible.builtin.assert:
+        that: upgrade_state.metrics == []
+
+    - name: Refuse when the metrics server does not answer
+      block:
+        - name: Ask a closed port for a metric
+          ansible.builtin.include_role:
+            name: upgrade
+            tasks_from: metrics.yml
+          vars:
+            upgrade_metrics_url: http://127.0.0.1:9
+            upgrade_metrics_required: [{name: backup-age, query: up}]
+
+        - name: Record that the silence was accepted
+          ansible.builtin.set_fact:
+            test_metrics_accepted: true
+      rescue:
+        - name: Require that the metrics server was the reason
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Ask the metrics server'
+
+    - name: Require the refusal of the silent metrics server
+      ansible.builtin.assert:
+        that: test_metrics_accepted is not defined
+
     - name: Test the files of an upgrade run
       vars:
         upgrade_hold_file: "{{ test_run.path }}/hold"
