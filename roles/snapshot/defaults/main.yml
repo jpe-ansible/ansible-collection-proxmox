@@ -1,0 +1,7 @@
+---
+# Root dataset of the node; the Proxmox VE installer creates rpool/ROOT/pve-1.
+snapshot_dataset: rpool/ROOT/pve-1
+snapshot_prefix: pre-upgrade
+
+# Number of snapshots with this prefix to keep, the new one included. At least 1.
+snapshot_keep: 4

@@ -1,0 +1,14 @@
+---
+# Exact driver version. Guests that share the card must use the same version.
+# NVIDIA's apt repository has no Renovate datasource, so this is changed by hand.
+nvidia_driver_version: "595.91.07"
+
+nvidia_driver_repository: https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/
+nvidia_driver_repository_key: "{{ nvidia_driver_repository }}8793F200.pub"
+
+# Kernel headers for DKMS. The metapackage follows the default Proxmox VE kernel,
+# so the module is built for each new kernel when that kernel is installed.
+nvidia_driver_headers: proxmox-default-headers
+
+# Board power limit in watts, applied at boot. Null keeps the factory limit.
+nvidia_driver_power_limit_w: null

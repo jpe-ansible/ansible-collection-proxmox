@@ -1,0 +1,7 @@
+---
+- name: Require no problem
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.vars', 'upgrade_problem_' ~ item) | length == 0
+    fail_msg: "{{ item }}: {{ lookup('ansible.builtin.vars', 'upgrade_problem_' ~ item) | join(', ') }}"
+    quiet: true
+  loop: "{{ upgrade_required }}"

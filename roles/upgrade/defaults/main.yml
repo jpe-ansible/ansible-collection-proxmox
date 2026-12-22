@@ -1,0 +1,83 @@
+---
+# Proxmox VE release this run may install.
+upgrade_release: "9.3"
+
+# Leave the restart to `shutdown -r +2` and end the run. For the node that hosts the
+# machine running Ansible; include the `verify` tasks once it is back.
+upgrade_reboot_deferred: false
+
+# A rack server stops all its guests and then runs a long self-test.
+upgrade_reboot_timeout: 2400
+
+# Restart when one of these was installed since the last boot. Running guests keep the
+# old version, and needrestart does not report Proxmox VE virtual machines.
+upgrade_reboot_packages: [lxc-pve, lxcfs, pve-manager, pve-qemu-kvm, qemu-server, zfsutils-linux]
+
+# Install the NVIDIA driver with the nvidia_driver role, in the same restart.
+upgrade_nvidia_driver: false
+
+# DKMS modules that must be built for the next kernel before the restart.
+upgrade_dkms_modules: "{{ ['nvidia'] if upgrade_nvidia_driver else [] }}"
+
+upgrade_ha_shutdown_policy: freeze
+upgrade_root_min_free_gib: 10
+
+# Virtual test nodes have no SMART data. On a physical node a disk without it is refused.
+upgrade_smart_required: true
+
+# Every guest of the node needs a copy on another node that is younger than this. A guest backup counts,
+# or, for each attached disk, a healthy Proxmox VE replication job or a snapshot on a pull target.
+# Host paths mounted into a container are not disks and are not checked.
+# More than a day, so a daily backup still counts when it runs later than the upgrade.
+upgrade_copy_max_age_hours: 30
+
+# Guests that need no copy, by ID.
+upgrade_backup_exempt_vmids: []
+
+# Storage with the guest backups, and the guest that runs the backup server: its backups do not
+# count for the guests of the node it runs on. Null for a server outside the cluster.
+upgrade_backup_storage: ""
+upgrade_backup_server_vmid: null
+
+# Datasets on other nodes that hold pulled snapshots: a list of
+# {storage: <storage of the disks here>, host: <inventory host>, dataset: <parent of the copies>}.
+upgrade_copy_targets: []
+
+# DNS servers that must resolve this name.
+upgrade_dns_servers: []
+upgrade_dns_name: ""
+
+# Services that must answer 200 before and after: a list of {url, ca_path (optional)}.
+# An OpenBao health URL needs `?standbyok=true`: without the parameter
+# a healthy standby answers 429. A sealed member answers 503 either way.
+upgrade_health_urls: []
+
+# No other Semaphore task may be active in any project the token can read. Empty skips it.
+upgrade_semaphore_url: ""
+upgrade_semaphore_token: ""
+
+# Refuse on matching entries of the BMC event log in the last days.
+upgrade_event_log: false
+upgrade_event_log_days: 30
+upgrade_event_log_pattern: (?i)uncorrectable|non-recoverable|critical|machine check
+
+# Commands that must succeed after the restart, each a list of arguments.
+upgrade_verify_commands: []
+
+# Guest to back up as the last check. Null skips it.
+upgrade_verify_backup_vmid: null
+
+# Waits for other tasks to end before the gates, and for guests and services to return after the restart.
+upgrade_idle_retries: 60
+upgrade_wait_retries: 60
+upgrade_wait_delay: 10
+
+# A run that fails after its first change writes this cluster-wide file. Later runs refuse
+# until a person removes it. A gate that refuses does not write it.
+upgrade_hold_file: /etc/pve/upgrade-hold
+
+# Another cluster member writes it, because the upgraded node may be down.
+upgrade_hold_writer: "{{ groups['all'] | difference([inventory_hostname]) | first | default(inventory_hostname) }}"
+
+# ntfy topic URL for the one failure message. Empty sends none.
+upgrade_notify_url: ""

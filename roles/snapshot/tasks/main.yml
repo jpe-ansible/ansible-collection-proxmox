@@ -1,0 +1,21 @@
+---
+- name: Snapshot the root dataset
+  community.general.zfs:
+    name: "{{ snapshot_dataset }}@{{ snapshot_prefix }}-{{ now(utc=true, fmt='%Y%m%dT%H%M%S') }}"
+    state: present
+
+- name: List the snapshots of the root dataset, oldest first
+  ansible.builtin.command:
+    argv: [zfs, list, -H, -t, snapshot, -o, name, -s, creation, -d, "1", "{{ snapshot_dataset }}"]
+  register: snapshot_list
+  changed_when: false
+  check_mode: false
+
+# The zfs module destroys with -R, which also removes clones. This refuses when a clone exists.
+- name: Remove the oldest snapshots with this prefix
+  ansible.builtin.command:
+    argv: [zfs, destroy, "{{ item }}"]
+  changed_when: true
+  loop: "{{ (snapshot_list.stdout_lines | select('match', snapshot_pattern) | list)[:-snapshot_keep] }}"
+  vars:
+    snapshot_pattern: "^{{ (snapshot_dataset ~ '@' ~ snapshot_prefix) | regex_escape }}-[0-9]{8}T[0-9]{6}$"

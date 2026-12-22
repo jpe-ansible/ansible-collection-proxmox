@@ -1,0 +1,6 @@
+---
+- name: Test the gates and checks
+  ansible.builtin.import_playbook: gates.yml
+
+- name: Test the supporting roles
+  ansible.builtin.import_playbook: roles.yml

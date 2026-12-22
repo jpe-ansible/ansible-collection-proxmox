@@ -1,0 +1,17 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Create the NVIDIA device nodes and set the power limit
+After=nvidia-persistenced.service
+Wants=nvidia-persistenced.service
+Before=pve-guests.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nvidia-modprobe -c 0 -u
+{% if nvidia_driver_power_limit_w is not none %}
+ExecStart=/usr/bin/nvidia-smi -pl {{ nvidia_driver_power_limit_w }}
+{% endif %}
+
+[Install]
+WantedBy=multi-user.target

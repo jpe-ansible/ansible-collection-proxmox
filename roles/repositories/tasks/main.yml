@@ -1,0 +1,19 @@
+---
+- name: Declare the apt sources
+  ansible.builtin.deb822_repository:
+    name: "{{ item.name }}"
+    types: deb
+    uris: "{{ item.uris }}"
+    suites: "{{ item.suites }}"
+    components: "{{ item.components | default(omit) }}"
+    signed_by: "{{ item.signed_by }}"
+    enabled: "{{ item.enabled | default(true) }}"
+  loop: "{{ repositories_sources }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Remove left-over apt files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ repositories_absent }}"

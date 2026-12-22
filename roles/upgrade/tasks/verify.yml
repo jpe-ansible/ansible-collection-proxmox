@@ -1,0 +1,66 @@
+---
+- name: Wait for every vote
+  ansible.builtin.include_role:
+    name: quorum_guard
+
+- name: Read the guests that ran before
+  ansible.builtin.command:
+    argv: "{{ upgrade_reads_after.before }}"
+  register: upgrade_read_before
+  changed_when: false
+  check_mode: false
+
+- name: Wait for the guests
+  block:
+    - name: Wait until every guest that ran before runs again
+      ansible.builtin.command:
+        argv: "{{ upgrade_reads.guests }}"
+      register: upgrade_wait_guests
+      until: >-
+        upgrade_read_before.stdout | default('[]', true) | from_json
+        | difference(upgrade_wait_guests.stdout | from_json | selectattr('status', 'eq', 'running') | map(attribute='vmid')) | length == 0
+      retries: "{{ upgrade_wait_retries }}"
+      delay: "{{ upgrade_wait_delay }}"
+      changed_when: false
+      check_mode: false
+  rescue:
+    - name: Leave the decision to the guests check
+      ansible.builtin.debug:
+        msg: Not every guest runs again.
+
+- name: Read the state
+  ansible.builtin.include_tasks: state.yml
+  vars:
+    upgrade_reads_extra: "{{ upgrade_reads_after }}"
+
+- name: Name the guests that did not shut down cleanly
+  ansible.builtin.debug:
+    msg: "{{ item.type }} {{ item.id }}: {{ item.status }}"
+  loop: >-
+    {{ upgrade_state.tasks | selectattr('node', 'eq', upgrade_node) | selectattr('type', 'in', ['vzshutdown', 'qmshutdown', 'stopall'])
+       | selectattr('endtime', 'defined') | rejectattr('status', 'eq', 'OK')
+       | selectattr('starttime', 'gt', now().timestamp() - 7200) }}
+  loop_control:
+    label: "{{ item.upid }}"
+
+- name: Fail on any problem
+  ansible.builtin.include_tasks: assert.yml
+  vars:
+    upgrade_required: "{{ upgrade_checks }}"
+
+- name: Run the commands that must succeed
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop: "{{ upgrade_verify_commands }}"
+  changed_when: false
+
+- name: Back up one guest
+  ansible.builtin.command:
+    argv: [vzdump, "{{ upgrade_verify_backup_vmid }}", --storage, "{{ upgrade_backup_storage }}", --mode, snapshot]
+  when: upgrade_verify_backup_vmid is not none
+  changed_when: true
+
+- name: Forget the guests that ran before
+  ansible.builtin.file:
+    path: "{{ upgrade_before_file }}"
+    state: absent

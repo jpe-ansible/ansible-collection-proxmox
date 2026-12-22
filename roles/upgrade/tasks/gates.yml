@@ -1,0 +1,54 @@
+---
+- name: Wait until no Proxmox VE task runs
+  ansible.builtin.command: pvesh get /cluster/tasks --output-format json
+  register: upgrade_wait_tasks
+  until: >-
+    upgrade_wait_tasks.stdout | from_json | rejectattr('endtime', 'defined')
+    | rejectattr('type', 'in', upgrade_console_tasks) | length == 0
+  retries: "{{ upgrade_idle_retries }}"
+  delay: "{{ upgrade_wait_delay }}"
+  changed_when: false
+  check_mode: false
+
+- name: Read the Semaphore projects
+  ansible.builtin.uri:
+    url: "{{ upgrade_semaphore_url }}/api/projects"
+    headers: {Authorization: "Bearer {{ upgrade_semaphore_token }}"}
+  register: upgrade_read_projects
+  when: upgrade_semaphore_url | length > 0
+  no_log: true
+  check_mode: false
+
+- name: Read the Semaphore tasks
+  ansible.builtin.uri:
+    url: "{{ upgrade_semaphore_url }}/api/project/{{ item }}/tasks/last"
+    headers: {Authorization: "Bearer {{ upgrade_semaphore_token }}"}
+  loop: "{{ upgrade_read_projects.json | default([]) | map(attribute='id') }}"
+  register: upgrade_read_jobs
+  until: >-
+    upgrade_read_jobs.json | selectattr('status', 'in', upgrade_semaphore_busy)
+    | rejectattr('id', 'eq', semaphore_vars.task_details.id | default(0) | int) | length == 0
+  retries: "{{ upgrade_idle_retries }}"
+  delay: "{{ upgrade_wait_delay }}"
+  failed_when: upgrade_read_jobs.status != 200
+  no_log: true
+  check_mode: false
+
+- name: Read the state
+  ansible.builtin.include_tasks: state.yml
+
+- name: Add the Semaphore tasks to the state
+  ansible.builtin.set_fact:
+    upgrade_state: "{{ upgrade_state | combine({'jobs': upgrade_read_jobs.results | map(attribute='json') | flatten}) }}"
+
+- name: Read the copies of the guests
+  ansible.builtin.include_tasks: copies.yml
+
+- name: Refuse on any problem
+  ansible.builtin.include_tasks: assert.yml
+  vars:
+    upgrade_required: "{{ upgrade_gates }}"
+
+- name: Require spare votes
+  ansible.builtin.include_role:
+    name: quorum_guard

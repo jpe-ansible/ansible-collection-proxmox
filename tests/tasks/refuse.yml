@@ -1,0 +1,20 @@
+---
+- name: "Refuse: {{ test_case.name }}"
+  block:
+    - name: Evaluate the broken state
+      ansible.builtin.include_role:
+        name: upgrade
+        tasks_from: assert.yml
+      vars:
+        upgrade_required: ["{{ test_case.gate }}"]
+        upgrade_state: "{{ test_healthy | combine(test_case.state, recursive=true) }}"
+
+    - name: Record that nothing was refused
+      ansible.builtin.set_fact:
+        test_accepted: "{{ test_accepted | default([]) + [test_case.name] }}"
+  rescue:
+    - name: Require the refusal to name the problem
+      ansible.builtin.assert:
+        that: "ansible_failed_result.results[0].msg == [test_case.gate, test_case.problem] | join(': ')"
+        fail_msg: "{{ ansible_failed_result.results[0].msg | default(ansible_failed_result) }}"
+        quiet: true

@@ -1,0 +1,39 @@
+---
+- name: Read the guest backups
+  ansible.builtin.command:
+    argv: [pvesh, get, "/nodes/localhost/storage/{{ upgrade_backup_storage }}/content", --content, backup, --output-format, json]
+  register: upgrade_read_backups
+  when: upgrade_backup_storage | length > 0
+  changed_when: false
+  check_mode: false
+
+- name: Read the attached disks
+  ansible.builtin.command:
+    argv: [grep, -rE, "^(rootfs|efidisk0|tpmstate0|(mp|scsi|virtio|sata|ide)[0-9]+): ", /etc/pve/local/lxc/, /etc/pve/local/qemu-server/]
+  register: upgrade_read_configs
+  failed_when: upgrade_read_configs.rc > 1
+  changed_when: false
+  check_mode: false
+
+- name: Read the snapshots on the pull targets
+  ansible.builtin.command:
+    argv: [zfs, list, -Hp, -r, -t, snapshot, -o, "creation,name", "{{ item.dataset }}"]
+  delegate_to: "{{ item.host }}"
+  loop: "{{ upgrade_copy_targets | rejectattr('host', 'eq', inventory_hostname) }}"
+  register: upgrade_read_pulled
+  changed_when: false
+  check_mode: false
+
+- name: Add the backups and the disks to the state
+  ansible.builtin.set_fact:
+    upgrade_state: "{{ upgrade_state | combine({'backups': upgrade_read_backups.stdout | default('[]') | from_json,
+      'configs': upgrade_read_configs.stdout_lines, 'pulled': []}) }}"
+
+- name: Add the disks with a fresh pulled snapshot
+  ansible.builtin.set_fact:
+    upgrade_state: "{{ upgrade_state | combine({'pulled': upgrade_state.pulled + item.stdout_lines
+      | select('gt', upgrade_copy_since | string) | select('match', upgrade_pulled_pattern)
+      | map('regex_replace', upgrade_pulled_pattern, item.item.storage ~ ':' ~ '\\1') | unique}) }}"
+  loop: "{{ upgrade_read_pulled.results }}"
+  vars:
+    upgrade_pulled_pattern: "^[0-9]+\\s{{ item.item.dataset | regex_escape }}/([^/@]+)@.*$"

@@ -1,0 +1,63 @@
+---
+# Read what the gates and checks look at. Nothing here changes the node.
+- name: Read the cluster and the node
+  ansible.builtin.command:
+    argv: "{{ item.value }}"
+  loop: "{{ upgrade_reads | combine(upgrade_reads_extra | default({})) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: upgrade_read
+  changed_when: false
+  check_mode: false
+
+- name: Ask every DNS server
+  ansible.builtin.command:
+    argv: [dig, +short, +time=3, "@{{ item }}", "{{ upgrade_dns_name }}"]
+  loop: "{{ upgrade_dns_servers }}"
+  register: upgrade_read_dns
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Wait until every service answers
+  ansible.builtin.uri:
+    url: "{{ item.url }}"
+    ca_path: "{{ item.ca_path | default(omit) }}"
+  loop: "{{ upgrade_health_urls }}"
+  register: upgrade_read_health
+  until: upgrade_read_health is succeeded
+  retries: "{{ upgrade_wait_retries }}"
+  delay: "{{ upgrade_wait_delay }}"
+  check_mode: false
+
+- name: Read the BMC event log
+  ansible.builtin.command: ipmitool -c sel elist
+  register: upgrade_read_events
+  when: upgrade_event_log
+  changed_when: false
+  check_mode: false
+
+- name: Collect the state
+  ansible.builtin.set_fact:
+    upgrade_state: >-
+      {{ dict(upgrade_read.results | map(attribute='item.key') | zip(upgrade_read.results | map(attribute='stdout') | map('trim')))
+         | combine(dict(upgrade_read_json | map(attribute='item.key') | zip(upgrade_read_json | map(attribute='stdout') | map('from_json'))),
+                   {'dns': upgrade_read_dns.results,
+                    'events': upgrade_read_events.stdout_lines | default([])}) }}
+  vars:
+    upgrade_read_json: "{{ upgrade_read.results | selectattr('stdout', 'match', '[[{]') }}"
+  no_log: true
+
+# The exit status of smartctl is a bit mask, so the JSON output decides.
+- name: Read the health of every pool disk
+  ansible.builtin.command:
+    argv: [smartctl, --json, --health, --attributes, "{{ item }}"]
+  loop: "{{ upgrade_pool_disks }}"
+  register: upgrade_read_smart
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Add the disk health
+  ansible.builtin.set_fact:
+    upgrade_state: "{{ upgrade_state | combine({'smart': upgrade_read_smart.results | map(attribute='stdout') | map('from_json')}) }}"
