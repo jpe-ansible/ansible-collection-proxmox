@@ -37,11 +37,6 @@ upgrade_kernel_pattern: "NEEDRESTART-(KSTA: [^1]|UCSTA: 2)"
 
 upgrade_node: "{{ upgrade_state.cluster | selectattr('local', 'defined') | selectattr('local', 'eq', 1) | map(attribute='name') | first }}"
 upgrade_guests: "{{ upgrade_state.guests | selectattr('node', 'eq', upgrade_node) }}"
-# Guests outside HA that run now and did not before. Empty when no list was remembered.
-upgrade_new_guests: >-
-  {{ [] if upgrade_state.before is string
-     else upgrade_guests | selectattr('status', 'eq', 'running') | rejectattr('hastate', 'defined')
-          | rejectattr('vmid', 'in', upgrade_state.before) }}
 upgrade_pools: "{{ upgrade_state.pools.pools.values() }}"
 upgrade_leaves: >-
   {{ upgrade_pools | map(attribute='vdevs') | map('dict2items') | flatten | map(attribute='value')
@@ -124,3 +119,8 @@ upgrade_problem_kernel: "{{ upgrade_state.restart | regex_findall(upgrade_kernel
 upgrade_problem_guests: >-
   {{ upgrade_state.before | default([], true)
      | difference(upgrade_guests | selectattr('status', 'eq', 'running') | map(attribute='vmid')) }}
+# Guests outside HA that run now and did not before. Empty when no list was remembered.
+upgrade_new_guests: >-
+  {{ [] if upgrade_state.before is string
+     else upgrade_guests | selectattr('status', 'eq', 'running') | rejectattr('hastate', 'defined')
+          | rejectattr('vmid', 'in', upgrade_state.before) }}
