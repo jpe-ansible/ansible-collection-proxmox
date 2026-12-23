@@ -48,7 +48,7 @@
       uefi:
         - refresh
         - >-
-          mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries;
+          mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries; rm -f $2+*.conf;
           sed -i "s/^options.*/& $3/" $2.conf; mv $2.conf $2+1.conf sh AAAA-1111 proxmox-7.0.1-2-pve panic=10
       grub:
         - kernel pin 7.0.1-1-pve

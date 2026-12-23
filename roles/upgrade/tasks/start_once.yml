@@ -56,6 +56,7 @@
           {{ upgrade_grub_pin.content | b64decode | regex_search('"(.+)"', '\1') | first | replace(upgrade_kernel_now, upgrade_kernel_next) }}
 
     # systemd-boot counts `+1` down before the start. An entry with no start left is sorted behind the running kernel.
+    # It cannot rename an entry to a name that exists, so what an earlier try of this kernel left goes first.
     - name: Give the new kernel one start
       ansible.builtin.command:
         argv: "{{ upgrade_on_partition + [upgrade_count, 'sh', item, 'proxmox-' ~ upgrade_kernel_next, upgrade_once_option] }}"
@@ -64,5 +65,5 @@
       changed_when: true
       vars:
         upgrade_count: >-
-          mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries;
+          mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries; rm -f $2+*.conf;
           sed -i "s/^options.*/& $3/" $2.conf; mv $2.conf $2+1.conf
