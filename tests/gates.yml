@@ -158,6 +158,12 @@
       ansible.builtin.assert:
         that: (test_role.upgrade_gates + test_role.upgrade_checks) | difference(test_cases | map(attribute='gate')) | length == 0
 
+    - name: Require the headers of the running kernel series
+      ansible.builtin.assert:
+        that: test_role.upgrade_kernel_headers == ['proxmox-default-headers', 'proxmox-headers-7.0']
+      vars:
+        upgrade_running: {stdout: "pve-manager/9.3.1/0123456789abcdef (running kernel: 7.0.14-36-pve)"}
+
     - name: Find the disks behind the pool members
       ansible.builtin.include_role:
         name: upgrade

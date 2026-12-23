@@ -42,6 +42,26 @@
   ansible.builtin.apt:
     autoremove: true
 
+- name: Read the running kernel
+  ansible.builtin.command:
+    argv: "{{ upgrade_reads_after.version }}"
+  register: upgrade_running
+  changed_when: false
+  check_mode: false
+
+# A new kernel builds its DKMS modules while it is configured, and only when its headers are already there.
+- name: Install missing kernel headers for the DKMS modules
+  ansible.builtin.apt:
+    name: "{{ upgrade_kernel_headers }}"
+  when: upgrade_dkms_modules | length > 0
+
+- name: Upgrade the kernel headers to the newest kernel
+  ansible.builtin.apt:
+    name: "{{ upgrade_kernel_headers }}"
+    state: latest
+    only_upgrade: true
+  when: upgrade_dkms_modules | length > 0
+
 - name: Upgrade all packages
   ansible.builtin.apt:
     upgrade: dist
