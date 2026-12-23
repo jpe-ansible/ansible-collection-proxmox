@@ -43,20 +43,26 @@
 
     - name: Ask GRUB to start the new kernel once
       ansible.builtin.command:
-        argv: "{{ upgrade_on_partition + ['mount /dev/disk/by-uuid/$1 /mnt; grub-reboot --boot-directory=/mnt \"$2\"', 'sh', item, upgrade_grub_entry] }}"
+        argv: "{{ upgrade_on_partition + [upgrade_grub_once, 'sh', item, upgrade_grub_entry, upgrade_kernel_next, upgrade_once_option] }}"
       loop: "{{ upgrade_boot_partitions }}"
       when: upgrade_boot_grub
       changed_when: true
       vars:
+        upgrade_grub_once: >-
+          mount /dev/disk/by-uuid/$1 /mnt;
+          sed -i "/^[[:space:]]*linux.*$3/s/\$/ $4/" /mnt/grub/grub.cfg;
+          grub-reboot --boot-directory=/mnt "$2"
         upgrade_grub_entry: >-
           {{ upgrade_grub_pin.content | b64decode | regex_search('"(.+)"', '\1') | first | replace(upgrade_kernel_now, upgrade_kernel_next) }}
 
     # systemd-boot counts `+1` down before the start. An entry with no start left is sorted behind the running kernel.
     - name: Give the new kernel one start
       ansible.builtin.command:
-        argv: "{{ upgrade_on_partition + [upgrade_count, 'sh', item, 'proxmox-' ~ upgrade_kernel_next] }}"
+        argv: "{{ upgrade_on_partition + [upgrade_count, 'sh', item, 'proxmox-' ~ upgrade_kernel_next, upgrade_once_option] }}"
       loop: "{{ upgrade_boot_partitions }}"
       when: not upgrade_boot_grub
       changed_when: true
       vars:
-        upgrade_count: mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries; mv $2.conf $2+1.conf
+        upgrade_count: >-
+          mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries;
+          sed -i "s/^options.*/& $3/" $2.conf; mv $2.conf $2+1.conf
