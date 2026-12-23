@@ -7,11 +7,11 @@
   changed_when: false
   check_mode: false
 
+# The current configuration ends at the first section; the sections after it describe snapshots.
 - name: Read the attached disks
   ansible.builtin.command:
-    argv: [grep, -rE, "^(rootfs|efidisk0|tpmstate0|(mp|scsi|virtio|sata|ide)[0-9]+): ", /etc/pve/local/lxc/, /etc/pve/local/qemu-server/]
+    argv: [find, /etc/pve/local/lxc/, /etc/pve/local/qemu-server/, -name, "*.conf", -exec, awk, "{{ upgrade_config_filter }}", "{}", +]
   register: upgrade_read_configs
-  failed_when: upgrade_read_configs.rc > 1
   changed_when: false
   check_mode: false
 

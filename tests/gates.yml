@@ -51,14 +51,17 @@
       clock: "yes"
       jobs: [{id: 7, status: success}]
       backups: [{vmid: 101, ctime: "{{ test_now | int - 3600 }}"}]
-      # 101 has a backup, 103 a replication job, 104 (a linked clone) a pulled snapshot, 105 is exempt.
+      # 101 has a backup, and a pulled snapshot of the mount point that the backup leaves out. 103 has a replication job,
+      # 104 (a linked clone) a pulled snapshot, 105 is exempt.
       configs:
         - "/etc/pve/local/lxc/101.conf:rootfs: local:subvol-101-disk-0,size=8G"
-        - "/etc/pve/local/lxc/103.conf:rootfs: local:subvol-103-disk-0,size=8G"
+        - "/etc/pve/local/lxc/101.conf:mp0: local:subvol-101-disk-1,mp=/data,backup=1,size=8G"
+        - "/etc/pve/local/lxc/101.conf:mp1: local:subvol-101-disk-2,mp=/pulled,size=8G"
+        - "/etc/pve/local/lxc/103.conf:rootfs: acl=0,size=8G,volume=local:subvol-103-disk-0"
         - "/etc/pve/local/lxc/103.conf:mp0: /srv/media,mp=/media"
         - "/etc/pve/local/qemu-server/104.conf:scsi0: local:base-9000-disk-0/vm-104-disk-0,size=8G"
         - "/etc/pve/local/qemu-server/104.conf:ide2: none,media=cdrom"
-      pulled: ["local:vm-104-disk-0"]
+      pulled: ["local:vm-104-disk-0", "local:subvol-101-disk-2"]
       stale: []
       metrics: [{item: {name: backup-age}, json: {data: {result: [{value: [0, "60"]}]}}}]
       dns: [{item: 192.0.2.1, rc: 0, stdout: 192.0.2.9}]
@@ -90,21 +93,31 @@
       - {gate: idle, name: a backup runs, state: {tasks: [{type: vzdump, upid: "UPID:1"}]}, problem: "UPID:1"}
       - {gate: idle, name: a Semaphore task runs, state: {jobs: [{id: 8, status: running}]}, problem: "8"}
       - {gate: replication, name: a replication fails, state: {replication: [{id: 103-0, guest: 103, fail_count: 2, last_sync: 1}]}, problem: 103-0}
-      - {gate: copies, name: a backup is too old, state: {backups: [{vmid: 101, ctime: 1}]}, problem: "101"}
+      - {gate: copies, name: a backup is too old, state: {backups: [{vmid: 101, ctime: 1}]}, problem: "101 mp0, 101 rootfs"}
       - gate: copies
         name: the backup server runs on this node
         state: {guests: [{vmid: 101, node: node-a}, {vmid: 105, node: node-a}, {vmid: 200, node: node-a}]}
-        problem: 101, 200
+        problem: 101 mp0, 101 rootfs, 200
       - {gate: copies, name: a new guest is on no list, state: {guests: [{vmid: 106, node: node-a}]}, problem: "106"}
       - gate: copies
         name: the replication job is stale
         state: {replication: [{id: 103-0, guest: 103, fail_count: 0, last_sync: 1}]}
-        problem: "103"
+        problem: 103 rootfs
       - gate: copies
         name: one disk is left out of the replication job
         state: {configs: "{{ test_healthy.configs + ['/etc/pve/local/lxc/103.conf:mp1: local:subvol-103-disk-1,mp=/data,replicate=0'] }}"}
-        problem: "103"
-      - {gate: copies, name: the pull target has no fresh snapshot, state: {pulled: []}, problem: "104"}
+        problem: 103 mp1
+      - gate: copies
+        name: a backup leaves out a mount point without a flag
+        state: {configs: "{{ test_healthy.configs + ['/etc/pve/local/lxc/101.conf:mp2: local:subvol-101-disk-3,mp=/left-out,size=8G'] }}"}
+        problem: 101 mp2
+      - gate: copies
+        name: a backup leaves out a flagged VM disk
+        state:
+          backups: "{{ test_healthy.backups + [{'vmid': 104, 'ctime': test_now | int - 3600}] }}"
+          configs: "{{ test_healthy.configs + ['/etc/pve/local/qemu-server/104.conf:scsi1: local:vm-104-disk-1,backup=0,size=8G'] }}"
+        problem: 104 scsi1
+      - {gate: copies, name: the pull target has no fresh snapshot, state: {pulled: []}, problem: "101 mp1, 104 scsi0"}
       - {gate: copies, name: a dataset has no fresh copy, state: {stale: [tank/data]}, problem: tank/data}
       - {gate: metrics, name: a query returns nothing, state: {metrics: [{item: {name: backup-age}, json: {data: {result: []}}}]}, problem: backup-age}
       - {gate: dns, name: a DNS server is silent, state: {dns: [{item: 192.0.2.1, rc: 9, stdout: timed out}]}, problem: 192.0.2.1}

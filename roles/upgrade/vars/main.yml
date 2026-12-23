@@ -17,6 +17,9 @@ upgrade_reads:
   root: [findmnt, --json, --bytes, --output, AVAIL, /]
   clock: [timedatectl, show, --property, NTPSynchronized, --value]
 
+# awk program that prints the disks of the current configuration of a guest.
+upgrade_config_filter: '/^\[/{nextfile} /^(rootfs|efidisk0|tpmstate0|(mp|scsi|virtio|sata|ide)[0-9]+): /{print FILENAME ":" $0}'
+
 upgrade_reads_after:
   version: [pveversion]
   restart: [needrestart, -b, -r, l]
@@ -44,23 +47,26 @@ upgrade_pool_disks: >-
       + upgrade_leaf_devices | rejectattr('pkname') | map(attribute='name')
       + upgrade_leaves | difference(upgrade_leaf_devices | map(attribute='name'))) | unique }}
 
-# Attached disks as {<storage>:<volume>: <guest ID>}, read from the lines of the guest configurations.
-upgrade_disk_pattern: '^.*/([0-9]+)[.]conf:[a-z0-9]+: ([^/:,]+):(?:[^,/]+/)?([^,/]+).*$'
+# Attached disks as {<storage>:<volume>: <line of the guest configuration>}.
+# The volume is the first value without a key, or has the key `volume` or `file` in any position.
+upgrade_disk_pattern: '^.*/([0-9]+)[.]conf:([a-z0-9]+): (?:.*,)?(?:volume=|file=)?([^/:,=]+):(?:[^,/]+/)?([^,/]+).*$'
 upgrade_disk_lines: "{{ upgrade_state.configs | reject('search', 'media=cdrom') | select('match', upgrade_disk_pattern) }}"
-upgrade_disks: >-
-  {{ dict(upgrade_disk_lines | map('regex_replace', upgrade_disk_pattern, '\2:\3')
-          | zip(upgrade_disk_lines | map('regex_replace', upgrade_disk_pattern, '\1') | map('int'))) }}
+upgrade_disks: "{{ dict(upgrade_disk_lines | map('regex_replace', upgrade_disk_pattern, '\\3:\\4') | zip(upgrade_disk_lines)) }}"
 
-# Copies on other nodes: guests with a backup, disks with a healthy replication job.
+# Copies on other nodes: disks in a guest backup, disks with a healthy replication job.
+# vzdump leaves out container mount points without `backup=1` and VM disks with `backup=0`.
 upgrade_copy_since: "{{ now().timestamp() - upgrade_copy_max_age_hours * 3600 }}"
+upgrade_not_backed_up: '/lxc/[0-9]+[.]conf:mp(?!.*[ ,]backup=1)|/qemu-server/.*[ ,]backup=0'
 upgrade_backed_up: >-
   {{ [] if upgrade_guests | selectattr('vmid', 'eq', upgrade_backup_server_vmid)
-     else upgrade_state.backups | selectattr('ctime', 'gt', upgrade_copy_since | float) | map(attribute='vmid') }}
+     else upgrade_disk_lines | reject('search', upgrade_not_backed_up)
+     | select('search', '/(' ~ upgrade_state.backups | selectattr('ctime', 'gt', upgrade_copy_since | float)
+                               | map(attribute='vmid') | unique | join('|') ~ ')[.]conf:') }}
 upgrade_replicated: >-
   {{ upgrade_disk_lines | reject('search', 'replicate=0')
      | select('search', '/(' ~ upgrade_state.replication | rejectattr('fail_count', 'gt', 0)
                                | selectattr('last_sync', 'gt', upgrade_copy_since | float) | map(attribute='guest') | join('|') ~ ')[.]conf:')
-     | map('regex_replace', upgrade_disk_pattern, '\2:\3') }}
+     | map('regex_replace', upgrade_disk_pattern, '\3:\4') }}
 
 # One list of problems per gate or check, empty when it passes.
 upgrade_problem_hold: "{{ [upgrade_state.hold] | select }}"
@@ -93,10 +99,14 @@ upgrade_problem_idle: >-
      + upgrade_state.jobs | selectattr('status', 'in', upgrade_semaphore_busy)
        | rejectattr('id', 'eq', semaphore_vars.task_details.id | default(0) | int) | map(attribute='id') }}
 upgrade_problem_replication: "{{ upgrade_state.replication | selectattr('fail_count', 'gt', 0) | map(attribute='id') }}"
+# Names the guest and the disk, or only the guest when no disk of it was found.
 upgrade_problem_copies: >-
-  {{ upgrade_state.stale + upgrade_guests | map(attribute='vmid') | difference(upgrade_backup_exempt_vmids) | difference(upgrade_backed_up)
-     | difference(upgrade_disks.values() | difference(upgrade_disks | dict2items
-                  | rejectattr('key', 'in', upgrade_state.pulled + upgrade_replicated) | map(attribute='value'))) | sort }}
+  {{ upgrade_state.stale
+     + (upgrade_guests | map(attribute='vmid') | difference(upgrade_backup_exempt_vmids) | map('string')
+        | difference(upgrade_disk_lines | map('regex_replace', upgrade_disk_pattern, '\1'))
+        + upgrade_disks | dict2items | rejectattr('key', 'in', upgrade_state.pulled + upgrade_replicated) | map(attribute='value')
+        | difference(upgrade_backed_up) | reject('search', '/(' ~ upgrade_backup_exempt_vmids | join('|') ~ ')[.]conf:')
+        | map('regex_replace', upgrade_disk_pattern, '\1 \2')) | sort }}
 upgrade_problem_metrics: "{{ upgrade_state.metrics | rejectattr('json.data.result') | map(attribute='item.name') }}"
 upgrade_problem_dns: >-
   {{ (upgrade_state.dns | rejectattr('rc', 'eq', 0) + upgrade_state.dns | rejectattr('stdout')) | map(attribute='item') | unique }}
