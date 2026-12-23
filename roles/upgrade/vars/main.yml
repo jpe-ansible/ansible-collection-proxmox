@@ -35,6 +35,16 @@ upgrade_active_tasks: "{{ upgrade_state.tasks | rejectattr('endtime', 'defined')
 # needrestart: the running kernel is not the expected one, or microcode is pending.
 upgrade_kernel_pattern: "NEEDRESTART-(KSTA: [^1]|UCSTA: 2)"
 
+upgrade_kernel_now: "{{ upgrade_needrestart.stdout | regex_findall('NEEDRESTART-KCUR: (.+)') | first }}"
+upgrade_kernel_next: "{{ upgrade_needrestart.stdout | regex_findall('NEEDRESTART-KEXP: (.+)') | first }}"
+
+# Boot partitions of proxmox-boot-tool, and the boot loader on them: GRUB or systemd-boot.
+upgrade_boot_partitions: "{{ upgrade_boot.stdout | regex_findall('(?m)^([^ ]+) is configured with') }}"
+upgrade_boot_grub: "{{ 'uefi (versions' not in upgrade_boot.stdout }}"
+upgrade_grub_pin_file: /etc/default/grub.d/proxmox-kernel-pin.cfg
+# Runs a shell line in its own mount namespace, so a mount ends with it. proxmox-boot-tool does the same.
+upgrade_on_partition: [unshare, --mount, sh, -ec]
+
 # The first package brings the headers of a new kernel series, the second those of a new kernel in the running series.
 upgrade_kernel_headers:
   - proxmox-default-headers

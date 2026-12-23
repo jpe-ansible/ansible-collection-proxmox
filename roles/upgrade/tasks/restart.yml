@@ -18,7 +18,7 @@
 
 - name: Require the kernel modules for the next kernel
   ansible.builtin.command:
-    argv: [dkms, status, -m, "{{ item }}", -k, "{{ upgrade_needrestart.stdout | regex_findall('NEEDRESTART-KEXP: (.+)') | first }}"]
+    argv: [dkms, status, -m, "{{ item }}", -k, "{{ upgrade_kernel_next }}"]
   loop: "{{ upgrade_dkms_modules }}"
   register: upgrade_dkms
   failed_when: "': installed' not in upgrade_dkms.stdout"
@@ -29,6 +29,10 @@
     upgrade_needrestart.stdout is search(upgrade_kernel_pattern ~ '|NEEDRESTART-(SVC|CONT|PID):')
     or upgrade_installed.stdout_lines | map('regex_replace', '(:[a-z0-9]+)?[.]list$', '') | intersect(upgrade_reboot_packages) | length > 0
   block:
+    - name: Prepare a way back from the new kernel
+      ansible.builtin.include_tasks: start_once.yml
+      when: "upgrade_needrestart.stdout is search('NEEDRESTART-KSTA: [23]')"
+
     - name: Restart in two minutes, after this run has ended
       ansible.builtin.command: shutdown -r +2
       when: upgrade_reboot_deferred

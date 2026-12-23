@@ -1,0 +1,62 @@
+---
+# The boot loader forgets a one-time choice before it starts the kernel, so a kernel that hangs is not started twice.
+# `proxmox-boot-tool kernel pin --next-boot` is no such choice: a service of the started system clears it.
+- name: Read the boot setup
+  ansible.builtin.command: proxmox-boot-tool status
+  register: upgrade_boot
+  changed_when: false
+  failed_when: upgrade_boot.rc not in [0, 2]
+
+# Status 2 means that proxmox-boot-tool does not manage the boot partitions.
+- name: Start the new kernel once and keep the running one as the way back
+  when: upgrade_boot.rc == 0
+  block:
+    - name: Read the kernels that are kept by hand
+      ansible.builtin.command: proxmox-boot-tool kernel list
+      register: upgrade_kernels
+      changed_when: false
+
+    # Only one, because every kept kernel takes space on the boot partitions.
+    - name: Keep only the running kernel by hand
+      ansible.builtin.command:
+        argv: [proxmox-boot-tool, kernel, "{{ 'add' if item == upgrade_kernel_now else 'remove' }}", "{{ item }}"]
+      loop: "{{ [upgrade_kernel_now] + upgrade_kept | reject('eq', upgrade_kernel_now) }}"
+      changed_when: true
+      vars:
+        upgrade_kept: "{{ upgrade_kernels.stdout | regex_replace('(?s)Automatically.*') | regex_findall('(?m)^[0-9].*$') }}"
+
+    - name: Make the running kernel the default of GRUB
+      ansible.builtin.command:
+        argv: [proxmox-boot-tool, kernel, pin, "{{ upgrade_kernel_now }}"]
+      when: upgrade_boot_grub
+      changed_when: true
+
+    - name: Write the boot configuration for the restart
+      ansible.builtin.command: proxmox-boot-tool refresh
+      changed_when: true
+
+    - name: Read the default entry of GRUB
+      ansible.builtin.slurp:
+        src: "{{ upgrade_grub_pin_file }}"
+      register: upgrade_grub_pin
+      when: upgrade_boot_grub
+
+    - name: Ask GRUB to start the new kernel once
+      ansible.builtin.command:
+        argv: "{{ upgrade_on_partition + ['mount /dev/disk/by-uuid/$1 /mnt; grub-reboot --boot-directory=/mnt \"$2\"', 'sh', item, upgrade_grub_entry] }}"
+      loop: "{{ upgrade_boot_partitions }}"
+      when: upgrade_boot_grub
+      changed_when: true
+      vars:
+        upgrade_grub_entry: >-
+          {{ upgrade_grub_pin.content | b64decode | regex_search('"(.+)"', '\1') | first | replace(upgrade_kernel_now, upgrade_kernel_next) }}
+
+    # systemd-boot counts `+1` down before the start. An entry with no start left is sorted behind the running kernel.
+    - name: Give the new kernel one start
+      ansible.builtin.command:
+        argv: "{{ upgrade_on_partition + [upgrade_count, 'sh', item, 'proxmox-' ~ upgrade_kernel_next] }}"
+      loop: "{{ upgrade_boot_partitions }}"
+      when: not upgrade_boot_grub
+      changed_when: true
+      vars:
+        upgrade_count: mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries; mv $2.conf $2+1.conf

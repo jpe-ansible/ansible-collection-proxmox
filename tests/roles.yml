@@ -19,18 +19,13 @@
         PATH: "{{ test_bin.path }}:/usr/bin:/bin"
       block:
         - name: Create the stand-in commands
-          ansible.builtin.copy:
-            dest: "{{ test_bin.path }}/{{ item.key }}"
-            content: "#!/bin/sh\n{{ item.value }}\n"
-            mode: "0755"
-          loop: "{{ test_commands | dict2items }}"
-          loop_control:
-            label: "{{ item.key }}"
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
           vars:
             test_commands:
               pvecm: "cat {{ test_bin.path }}/votes"
               zpool: "echo a version - default"
-              needrestart: "echo NEEDRESTART-KSTA: 3"
+              needrestart: "printf 'NEEDRESTART-%s\\n' 'KCUR: 7.0.1-1-pve' 'KEXP: 7.0.1-2-pve' 'KSTA: 3'"
+              proxmox-boot-tool: "exit 2"
               uptime: "echo 2026-01-01 00:00:00"
               find: ":"
               pvesh: "cat {{ test_bin.path }}/ha.json"
@@ -153,6 +148,12 @@
           vars:
             test_ha: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/ha.log').splitlines() }}"
 
+        - name: Start a new kernel once with each boot loader, and always after a good run
+          ansible.builtin.include_tasks: tasks/start_once.yml
+          loop: [uefi, grub]
+          loop_control:
+            loop_var: test_loader
+
         - name: Describe a guest whose snapshot has another backup flag
           ansible.builtin.copy:
             dest: "{{ test_bin.path }}/101.conf"
@@ -160,10 +161,10 @@
             mode: "0644"
 
         - name: Create a stand-in that searches this guest only
-          ansible.builtin.copy:
-            dest: "{{ test_bin.path }}/find"
-            content: "#!/bin/sh\nshift 2\nexec /usr/bin/find {{ test_bin.path }} \"$@\"\n"
-            mode: "0755"
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_commands:
+              find: 'shift 2; exec /usr/bin/find {{ test_bin.path }} "$@"'
 
         - name: Start with an empty state
           ansible.builtin.set_fact:
@@ -203,13 +204,7 @@
             that: upgrade_state.stale == ['tank/old-child/child', 'tank/no-child/child', 'tank/old-parent', 'tank/none', 'tank/none/child']
 
         - name: Create stand-ins for a node that has restarted
-          ansible.builtin.copy:
-            dest: "{{ test_bin.path }}/{{ item.key }}"
-            content: "#!/bin/sh\n{{ item.value }}\n"
-            mode: "0755"
-          loop: "{{ test_commands | dict2items }}"
-          loop_control:
-            label: "{{ item.key }}"
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
           vars:
             test_commands:
               find: 'exec /usr/bin/find "$@"'
