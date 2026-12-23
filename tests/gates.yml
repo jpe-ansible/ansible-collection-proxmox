@@ -172,3 +172,17 @@
         that: upgrade_pool_disks | sort == ['/dev/sda', '/dev/sdb']
       vars:
         upgrade_state: "{{ test_healthy }}"
+
+    - name: Require the guests that run now and were off before, without HA guests, and none when no list was remembered
+      ansible.builtin.assert:
+        that: (upgrade_new_guests | map(attribute='vmid')) == test_expected.vmids
+      loop:
+        - {before: [101], vmids: [103]}
+        - {before: [], vmids: [101, 103]}
+        - {before: "", vmids: []}
+      loop_control:
+        loop_var: test_expected
+      vars:
+        upgrade_state: >-
+          {{ test_healthy | combine({'before': test_expected.before,
+                                     'guests': test_healthy.guests + [{'vmid': 106, 'node': 'node-a', 'status': 'running', 'hastate': 'started'}]}) }}

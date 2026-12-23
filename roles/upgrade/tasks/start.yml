@@ -1,0 +1,31 @@
+---
+- name: Read the guests that ran before
+  ansible.builtin.command:
+    argv: "{{ upgrade_reads_after.before }}"
+  register: upgrade_read_before
+  changed_when: false
+  check_mode: false
+
+- name: Wait until the node has started its own guests
+  ansible.builtin.systemd_service:
+    name: pve-guests.service
+  register: upgrade_read_autostart
+  until: upgrade_read_autostart.status.ActiveState | default('') in ['active', 'failed']
+  retries: "{{ upgrade_wait_retries }}"
+  delay: "{{ upgrade_wait_delay }}"
+
+- name: Read which guests run now
+  ansible.builtin.command:
+    argv: "{{ upgrade_reads.guests }}"
+  register: upgrade_read_now
+  changed_when: false
+  check_mode: false
+
+# One call per guest, so the output names each one. `force` includes guests with onboot off.
+- name: Start each guest that ran before and is off
+  ansible.builtin.command:
+    argv: [pvesh, create, /nodes/localhost/startall, --vms, "{{ item }}", --force, "1"]
+  loop: >-
+    {{ upgrade_read_now.stdout | from_json | rejectattr('hastate', 'defined') | rejectattr('status', 'eq', 'running') | map(attribute='vmid')
+       | intersect(upgrade_read_before.stdout | default('[]', true) | from_json) }}
+  changed_when: true

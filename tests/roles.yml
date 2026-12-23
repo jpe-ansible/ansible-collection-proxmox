@@ -161,6 +161,40 @@
         - name: Require every dataset without a fresh copy, parent or child
           ansible.builtin.assert:
             that: upgrade_state.stale == ['tank/old-child/child', 'tank/no-child/child', 'tank/old-parent', 'tank/none', 'tank/none/child']
+
+        - name: Create stand-ins for a node that has restarted
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/{{ item.key }}"
+            content: "#!/bin/sh\n{{ item.value }}\n"
+            mode: "0755"
+          loop: "{{ test_commands | dict2items }}"
+          loop_control:
+            label: "{{ item.key }}"
+          vars:
+            test_commands:
+              find: 'exec /usr/bin/find "$@"'
+              systemctl: "echo LoadState=loaded; echo ActiveState=active"
+              pvesh: |-
+                [ "$1" = get ] || { echo "$@" >> {{ test_bin.path }}/start.log; exit; }
+                echo '[{"vmid": 1, "status": "running"}, {"vmid": 2, "status": "stopped"}, {"vmid": 3, "status": "stopped"},
+                       {"vmid": 4, "status": "stopped", "hastate": "started"}]'
+
+        - name: Remember guests that run, are off, and belong to HA
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/before"
+            content: "[1, 2, 4]"
+            mode: "0644"
+
+        - name: Start the guests that ran before
+          ansible.builtin.include_role:
+            name: upgrade
+            tasks_from: start.yml
+          vars:
+            upgrade_before_file: "{{ test_bin.path }}/before"
+
+        - name: Require that only the remembered guest outside HA was started
+          ansible.builtin.assert:
+            that: lookup('ansible.builtin.file', test_bin.path ~ '/start.log') == 'create /nodes/localhost/startall --vms 2 --force 1'
       always:
         - name: Remove the stand-in commands
           ansible.builtin.file:
