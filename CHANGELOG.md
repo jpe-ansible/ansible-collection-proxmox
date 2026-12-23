@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.6.0...v0.6.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **upgrade:** give a kernel one start again after a failed try ([#17](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/17)) ([9cf3268](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/9cf3268284772b6dc07f3ed9cb31e5a3bd1474eb))
+
 ## [0.6.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.5.0...v0.6.0) (2026-12-23)
 
 
