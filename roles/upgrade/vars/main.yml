@@ -35,6 +35,11 @@ upgrade_active_tasks: "{{ upgrade_state.tasks | rejectattr('endtime', 'defined')
 # needrestart: the running kernel is not the expected one, or microcode is pending.
 upgrade_kernel_pattern: "NEEDRESTART-(KSTA: [^1]|UCSTA: 2)"
 
+# The first package brings the headers of a new kernel series, the second those of a new kernel in the running series.
+upgrade_kernel_headers:
+  - proxmox-default-headers
+  - "proxmox-headers-{{ upgrade_running.stdout | regex_search('running kernel: ([0-9]+[.][0-9]+)', '\\1') | first }}"
+
 upgrade_node: "{{ upgrade_state.cluster | selectattr('local', 'defined') | selectattr('local', 'eq', 1) | map(attribute='name') | first }}"
 upgrade_guests: "{{ upgrade_state.guests | selectattr('node', 'eq', upgrade_node) }}"
 upgrade_pools: "{{ upgrade_state.pools.pools.values() }}"
