@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.3.0...v0.3.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **upgrade:** count a guest backup only for the disks it contains ([#7](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/7)) ([02aa652](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/02aa6520492dc3aebf4d2e7027d585e3257393c9))
+
 ## [0.3.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.2.0...v0.3.0) (2026-12-23)
 
 
