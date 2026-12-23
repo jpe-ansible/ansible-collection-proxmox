@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* **upgrade:** restart by itself when a new kernel crashes ([#15](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/15)) ([0cab2af](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/0cab2af9d5276e1871134aa6c8a826ad998e8503))
+
 ## [0.5.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.4.0...v0.5.0) (2026-12-23)
 
 
