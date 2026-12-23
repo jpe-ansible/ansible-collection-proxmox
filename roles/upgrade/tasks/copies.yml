@@ -27,7 +27,7 @@
 - name: Add the backups and the disks to the state
   ansible.builtin.set_fact:
     upgrade_state: "{{ upgrade_state | combine({'backups': upgrade_read_backups.stdout | default('[]') | from_json,
-      'configs': upgrade_read_configs.stdout_lines, 'pulled': []}) }}"
+      'configs': upgrade_read_configs.stdout_lines, 'pulled': [], 'stale': []}) }}"
 
 - name: Add the disks with a fresh pulled snapshot
   ansible.builtin.set_fact:
@@ -38,3 +38,34 @@
   vars:
     upgrade_pulled_since: "{{ now().timestamp() - item.item.max_age_hours | default(upgrade_copy_max_age_hours) * 3600 }}"
     upgrade_pulled_pattern: "^[0-9]+\\s{{ item.item.dataset | regex_escape }}/([^/@]+)@.*$"
+
+- name: Read the datasets that need a copy
+  ansible.builtin.command:
+    argv: [zfs, list, -Hp, -r, -t, filesystem, -o, name, "{{ item.source }}"]
+  loop: "{{ upgrade_copy_datasets }}"
+  register: upgrade_read_sources
+  changed_when: false
+  check_mode: false
+
+# A missing target gives no snapshots, so every dataset of the entry is reported.
+- name: Read the snapshots of their copies
+  ansible.builtin.command:
+    argv: [zfs, list, -Hp, -r, -t, snapshot, -o, "creation,name", "{{ item.dataset }}"]
+  delegate_to: "{{ item.host }}"
+  loop: "{{ upgrade_copy_datasets }}"
+  register: upgrade_read_dataset_copies
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Add the datasets without a fresh copy
+  ansible.builtin.set_fact:
+    upgrade_state: "{{ upgrade_state | combine({'stale': upgrade_state.stale + item.0.stdout_lines
+      | difference(item.1.stdout_lines | default([]) | select('gt', upgrade_dataset_since | string) | select('match', upgrade_dataset_pattern)
+                   | map('regex_replace', upgrade_dataset_pattern, item.0.item.source ~ '\\1')) | sort}) }}"
+  loop: "{{ upgrade_read_sources.results | zip(upgrade_read_dataset_copies.results) }}"
+  loop_control:
+    label: "{{ item.0.item.source }}"
+  vars:
+    upgrade_dataset_since: "{{ now().timestamp() - item.0.item.max_age_hours | default(upgrade_copy_max_age_hours) * 3600 }}"
+    upgrade_dataset_pattern: "^[0-9]+\\s{{ item.0.item.dataset | regex_escape }}((?:/[^@]+)?)@.*$"

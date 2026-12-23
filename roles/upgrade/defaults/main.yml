@@ -44,6 +44,11 @@ upgrade_backup_server_vmid: null
 # An entry may set its own `max_age_hours`; the default is `upgrade_copy_max_age_hours`.
 upgrade_copy_targets: []
 
+# Datasets outside the guest disks, for example bind-mounted data, whose copies must be fresh: a list of
+# {source: tank/data, host: <inventory host>, dataset: tank/replica/data, max_age_hours: 24}.
+# The source and every filesystem under it need a snapshot on the target. `max_age_hours` is optional here too.
+upgrade_copy_datasets: []
+
 # DNS servers that must resolve this name.
 upgrade_dns_servers: []
 upgrade_dns_name: ""

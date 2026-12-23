@@ -94,7 +94,7 @@ upgrade_problem_idle: >-
        | rejectattr('id', 'eq', semaphore_vars.task_details.id | default(0) | int) | map(attribute='id') }}
 upgrade_problem_replication: "{{ upgrade_state.replication | selectattr('fail_count', 'gt', 0) | map(attribute='id') }}"
 upgrade_problem_copies: >-
-  {{ upgrade_guests | map(attribute='vmid') | difference(upgrade_backup_exempt_vmids) | difference(upgrade_backed_up)
+  {{ upgrade_state.stale + upgrade_guests | map(attribute='vmid') | difference(upgrade_backup_exempt_vmids) | difference(upgrade_backed_up)
      | difference(upgrade_disks.values() | difference(upgrade_disks | dict2items
                   | rejectattr('key', 'in', upgrade_state.pulled + upgrade_replicated) | map(attribute='value'))) | sort }}
 upgrade_problem_metrics: "{{ upgrade_state.metrics | rejectattr('json.data.result') | map(attribute='item.name') }}"
