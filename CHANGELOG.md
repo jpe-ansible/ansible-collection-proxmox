@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.4.0...v0.5.0) (2026-12-23)
+
+
+### Features
+
+* **upgrade:** give a new kernel one start with the old one as the way back ([#13](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/13)) ([73ef46f](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/73ef46fb89e6c4bf6f64369d778afebe2280b67b))
+
 ## [0.4.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.3.1...v0.4.0) (2026-12-23)
 
 
