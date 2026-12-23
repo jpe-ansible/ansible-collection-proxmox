@@ -42,6 +42,12 @@
   ansible.builtin.apt:
     autoremove: true
 
+# A new kernel builds its DKMS modules while it is installed, and only when its headers are already there.
+- name: Install the kernel headers for the DKMS modules
+  ansible.builtin.apt:
+    name: proxmox-default-headers
+  when: upgrade_dkms_modules | length > 0
+
 - name: Upgrade all packages
   ansible.builtin.apt:
     upgrade: dist
