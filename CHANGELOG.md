@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.2.0...v0.3.0) (2026-12-23)
+
+
+### Features
+
+* **upgrade:** check the copies of datasets outside the guest disks ([#5](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/5)) ([ba29660](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/ba296608bb058464eb2b17e7da90edd209b1a47f))
+
 ## [0.2.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.1.0...v0.2.0) (2026-12-23)
 
 
