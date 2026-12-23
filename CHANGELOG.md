@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.1.0...v0.2.0) (2026-12-23)
+
+
+### Features
+
+* **upgrade:** add a metrics gate and an age limit per copy target ([#3](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/3)) ([f9ff218](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/f9ff218dce585ebb066841ccfea06f8e659e13c2))
+
 ## 0.1.0 (2026-12-22)
 
 
