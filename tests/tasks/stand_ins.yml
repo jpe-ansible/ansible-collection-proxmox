@@ -1,0 +1,9 @@
+---
+- name: Create stand-in commands
+  ansible.builtin.copy:
+    dest: "{{ test_bin.path }}/{{ item.key }}"
+    content: "#!/bin/sh\n{{ item.value }}\n"
+    mode: "0755"
+  loop: "{{ test_commands | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"

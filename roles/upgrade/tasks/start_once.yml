@@ -11,15 +11,6 @@
 - name: Start the new kernel once and keep the running one as the way back
   when: upgrade_boot.rc == 0
   block:
-    - name: Ask the firmware to start the new kernel once
-      ansible.builtin.command:
-        argv: [bootctl, set-oneshot, "proxmox-{{ upgrade_kernel_next }}.conf"]
-      when: not upgrade_boot_grub
-      register: upgrade_oneshot
-      changed_when: upgrade_oneshot.rc == 0
-      # Some firmware refuses. The start counter below needs no firmware variable.
-      failed_when: false
-
     - name: Read the kernels that are kept by hand
       ansible.builtin.command: proxmox-boot-tool kernel list
       register: upgrade_kernels
@@ -34,10 +25,10 @@
       vars:
         upgrade_kept: "{{ upgrade_kernels.stdout | regex_replace('(?s)Automatically.*') | regex_findall('(?m)^[0-9].*$') }}"
 
-    - name: Make the running kernel the default
+    - name: Make the running kernel the default of GRUB
       ansible.builtin.command:
         argv: [proxmox-boot-tool, kernel, pin, "{{ upgrade_kernel_now }}"]
-      when: not upgrade_boot_counter
+      when: upgrade_boot_grub
       changed_when: true
 
     - name: Write the boot configuration for the restart
@@ -60,12 +51,12 @@
         upgrade_grub_entry: >-
           {{ upgrade_grub_pin.content | b64decode | regex_search('"(.+)"', '\1') | first | replace(upgrade_kernel_now, upgrade_kernel_next) }}
 
-    # systemd-boot counts `+1` down before the start and then prefers every other entry.
+    # systemd-boot counts `+1` down before the start. An entry with no start left is sorted behind the running kernel.
     - name: Give the new kernel one start
       ansible.builtin.command:
         argv: "{{ upgrade_on_partition + [upgrade_count, 'sh', item, 'proxmox-' ~ upgrade_kernel_next] }}"
       loop: "{{ upgrade_boot_partitions }}"
-      when: upgrade_boot_counter
+      when: not upgrade_boot_grub
       changed_when: true
       vars:
         upgrade_count: mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries; mv $2.conf $2+1.conf

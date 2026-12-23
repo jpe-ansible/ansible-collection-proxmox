@@ -1,5 +1,5 @@
 ---
-- name: Describe the boot setup
+- name: Create stand-ins for the boot tools
   ansible.builtin.copy:
     dest: "{{ test_bin.path }}/{{ item.key }}"
     content: "{{ item.value }}"
@@ -10,8 +10,21 @@
   vars:
     test_files:
       boot.log: ""
-      boot: "AAAA-1111 is configured with: {{ test_boot.loader }} (versions: 7.0.1-1-pve, 7.0.1-2-pve)\n"
-      bootctl: "#!/bin/sh\necho bootctl $@ >> {{ test_bin.path }}/boot.log\nexit {{ test_boot.refused | default(0) }}\n"
+      boot: "AAAA-1111 is configured with: {{ test_loader }} (versions: 7.0.1-1-pve, 7.0.1-2-pve)\n"
+      grub-pin: 'GRUB_DEFAULT="gnulinux-advanced-x>gnulinux-7.0.1-1-pve-advanced-x"'
+      unshare: |
+        #!/bin/sh
+        shift 3
+        echo "$@" >> {{ test_bin.path }}/boot.log
+      proxmox-boot-tool: |
+        #!/bin/sh
+        [ "$1" = status ] && exec cat {{ test_bin.path }}/boot
+        [ "$2" = list ] || echo "$@" >> {{ test_bin.path }}/boot.log
+        case "$2" in
+          pin) touch {{ test_bin.path }}/pin ;;
+          unpin) rm -f {{ test_bin.path }}/pin ;;
+          list) printf '%s\n' 'Manually selected kernels:' 6.9.1-1-pve '' 'Automatically selected kernels:' 7.0.1-2-pve ;;
+        esac
 
 - name: Prepare the restart
   ansible.builtin.include_role:
@@ -20,24 +33,35 @@
   vars:
     upgrade_grub_pin_file: "{{ test_bin.path }}/grub-pin"
 
-- name: Require the one-time start of this boot setup
+- name: Require the one-time start of this boot loader
   ansible.builtin.assert:
-    that:
-      - test_log == test_boot.calls
-      - (test_bin.path ~ '/pin') is exists == test_boot.pinned
+    that: lookup('ansible.builtin.file', test_bin.path ~ '/boot.log').splitlines() == test_keep + test_calls[test_loader]
   vars:
-    test_log: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/boot.log').splitlines() | reject('eq', 'kernel list') }}"
+    test_keep: [kernel add 7.0.1-1-pve, kernel remove 6.9.1-1-pve]
+    test_calls:
+      uefi:
+        - refresh
+        - mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries; mv $2.conf $2+1.conf sh AAAA-1111 proxmox-7.0.1-2-pve
+      grub:
+        - kernel pin 7.0.1-1-pve
+        - refresh
+        - >-
+          mount /dev/disk/by-uuid/$1 /mnt; grub-reboot --boot-directory=/mnt "$2" sh AAAA-1111
+          gnulinux-advanced-x>gnulinux-7.0.1-2-pve-advanced-x
 
 - name: Finish a good run
   ansible.builtin.include_role:
     name: upgrade
     tasks_from: start_always.yml
 
-- name: Require that the pin and the one-time start are gone
+- name: Require that the pin and the one-time start are gone, and only after the checks have passed
   ansible.builtin.assert:
     that:
       - (test_bin.path ~ '/pin') is not exists
       - test_log[-3:-1] == ['kernel unpin', 'refresh']
       - "'rm -f' in test_log[-1] and 'unset next_entry' in test_log[-1]"
+      - test_steps.index('Fail on any problem') < test_steps.index('Start the new kernel from now on')
+      - test_steps.index('Start the new kernel from now on') < test_steps.index('Forget the guests that ran before')
   vars:
     test_log: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/boot.log').splitlines() }}"
+    test_steps: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/upgrade/tasks/verify.yml') | from_yaml | map(attribute='name') }}"
