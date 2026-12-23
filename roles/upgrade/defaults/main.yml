@@ -20,6 +20,10 @@ upgrade_nvidia_driver: false
 upgrade_dkms_modules: "{{ ['nvidia'] if upgrade_nvidia_driver else [] }}"
 
 upgrade_ha_shutdown_policy: freeze
+
+# Seconds an HA guest gets to shut down before the restart. A deferred restart leaves the HA guests to HA.
+upgrade_ha_stop_timeout: 300
+
 upgrade_root_min_free_gib: 10
 
 # Virtual test nodes have no SMART data. On a physical node a disk without it is refused.
@@ -88,7 +92,7 @@ upgrade_wait_delay: 10
 # until a person removes it. A gate that refuses does not write it.
 upgrade_hold_file: /etc/pve/upgrade-hold
 
-# Another cluster member writes it, because the upgraded node may be down.
+# Another cluster member writes it and starts the HA guests again, because the upgraded node may be down.
 upgrade_hold_writer: "{{ groups['all'] | difference([inventory_hostname]) | first | default(inventory_hostname) }}"
 
 # ntfy topic URL for the one failure message. Empty sends none.

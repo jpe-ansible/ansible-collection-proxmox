@@ -37,6 +37,10 @@ upgrade_kernel_pattern: "NEEDRESTART-(KSTA: [^1]|UCSTA: 2)"
 
 upgrade_node: "{{ upgrade_state.cluster | selectattr('local', 'defined') | selectattr('local', 'eq', 1) | map(attribute='name') | first }}"
 upgrade_guests: "{{ upgrade_state.guests | selectattr('node', 'eq', upgrade_node) }}"
+# HA guests that ran on this node right before the restart.
+upgrade_ha_guests: >-
+  {{ upgrade_ha_before.stdout | default('[]', true) | from_json | selectattr('type', 'eq', 'service')
+     | selectattr('node', 'eq', upgrade_node) | selectattr('state', 'eq', 'started') | map(attribute='sid') }}
 upgrade_pools: "{{ upgrade_state.pools.pools.values() }}"
 upgrade_leaves: >-
   {{ upgrade_pools | map(attribute='vdevs') | map('dict2items') | flatten | map(attribute='value')

@@ -30,6 +30,13 @@
             test_commands:
               pvecm: "cat {{ test_bin.path }}/votes"
               zpool: "echo a version - default"
+              needrestart: "echo NEEDRESTART-KSTA: 3"
+              uptime: "echo 2026-01-01 00:00:00"
+              find: ":"
+              pvesh: "cat {{ test_bin.path }}/ha.json"
+              ha-manager: |-
+                echo "$@" >> {{ test_bin.path }}/ha.log
+                [ "$1" = set ] || sed -i.old 's/"ct:1", "state": "started"/"ct:1", "state": "stopped"/' {{ test_bin.path }}/ha.json
               zfs: |-
                 echo "$@" >> {{ test_bin.path }}/zfs.log
                 for last; do :; done
@@ -112,6 +119,39 @@
               - test_calls | select('match', 'destroy') == ['destroy a@pre-upgrade-20260101T000000']
           vars:
             test_calls: "{{ (test_zfs.content | b64decode).splitlines() }}"
+
+        - name: Describe HA guests that run here, are stopped, or run on another node
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/ha.json"
+            content: |
+              [{"type": "quorum", "status": "OK"},
+               {"type": "service", "node": "node-a", "sid": "ct:1", "state": "started"},
+               {"type": "service", "node": "node-a", "sid": "ct:2", "state": "stopped"},
+               {"type": "service", "node": "node-b", "sid": "ct:3", "state": "started"}]
+            mode: "0644"
+
+        # The reboot module always refuses a local connection, so this is a restart that fails.
+        - name: Fail the restart
+          block:
+            - name: Restart
+              ansible.builtin.include_role:
+                name: upgrade
+                tasks_from: restart.yml
+              vars:
+                upgrade_state: {cluster: [{type: node, name: node-a, local: 1}]}
+                upgrade_hold_writer: localhost
+                upgrade_wait_retries: 1
+                upgrade_wait_delay: 0
+          rescue:
+            - name: Require that the restart itself failed
+              ansible.builtin.assert:
+                that: ansible_failed_task.name == 'Restart and wait for the node'
+
+        - name: Require that only the guest that ran here was stopped, and started again
+          ansible.builtin.assert:
+            that: test_ha == ['crm-command stop ct:1 300', 'set ct:1 --state started']
+          vars:
+            test_ha: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/ha.log').splitlines() }}"
 
         - name: Describe a guest whose snapshot has another backup flag
           ansible.builtin.copy:
