@@ -63,6 +63,11 @@
   when: upgrade_verify_backup_vmid is not none
   changed_when: true
 
+# The remembered guests mark the first after checks of an upgrade.
+- name: Start the new kernel from now on
+  ansible.builtin.include_tasks: start_always.yml
+  when: upgrade_state.before is not string
+
 - name: Forget the guests that ran before
   ansible.builtin.file:
     path: "{{ upgrade_before_file }}"

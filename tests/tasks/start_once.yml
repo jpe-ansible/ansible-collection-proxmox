@@ -1,0 +1,43 @@
+---
+- name: Describe the boot setup
+  ansible.builtin.copy:
+    dest: "{{ test_bin.path }}/{{ item.key }}"
+    content: "{{ item.value }}"
+    mode: "0755"
+  loop: "{{ test_files | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  vars:
+    test_files:
+      boot.log: ""
+      boot: "AAAA-1111 is configured with: {{ test_boot.loader }} (versions: 7.0.1-1-pve, 7.0.1-2-pve)\n"
+      bootctl: "#!/bin/sh\necho bootctl $@ >> {{ test_bin.path }}/boot.log\nexit {{ test_boot.refused | default(0) }}\n"
+
+- name: Prepare the restart
+  ansible.builtin.include_role:
+    name: upgrade
+    tasks_from: start_once.yml
+  vars:
+    upgrade_grub_pin_file: "{{ test_bin.path }}/grub-pin"
+
+- name: Require the one-time start of this boot setup
+  ansible.builtin.assert:
+    that:
+      - test_log == test_boot.calls
+      - (test_bin.path ~ '/pin') is exists == test_boot.pinned
+  vars:
+    test_log: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/boot.log').splitlines() | reject('eq', 'kernel list') }}"
+
+- name: Finish a good run
+  ansible.builtin.include_role:
+    name: upgrade
+    tasks_from: start_always.yml
+
+- name: Require that the pin and the one-time start are gone
+  ansible.builtin.assert:
+    that:
+      - (test_bin.path ~ '/pin') is not exists
+      - test_log[-3:-1] == ['kernel unpin', 'refresh']
+      - "'rm -f' in test_log[-1] and 'unset next_entry' in test_log[-1]"
+  vars:
+    test_log: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/boot.log').splitlines() }}"

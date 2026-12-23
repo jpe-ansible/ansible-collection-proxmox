@@ -24,6 +24,10 @@ seconds, and lets HA start them again afterwards, also when the restart fails.
 
 Include the role with `tasks_from: gates` or `tasks_from: verify` to run only the gates or only the after checks.
 
+A new kernel gets one start, and the kernel that ran before stays the default until the after checks have passed. If the new
+one hangs, a power cycle starts the old one. This needs boot partitions that `proxmox-boot-tool` manages. The role keeps the
+kernel that ran before on them and takes every other kernel off the tool's manual list.
+
 After the restart the role waits until the node has started its own guests, then starts each guest that ran before and is
 still off, except HA guests. It names each guest that was off before and now runs because of `onboot`, and stops none.
 

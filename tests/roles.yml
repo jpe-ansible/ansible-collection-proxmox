@@ -30,7 +30,8 @@
             test_commands:
               pvecm: "cat {{ test_bin.path }}/votes"
               zpool: "echo a version - default"
-              needrestart: "echo NEEDRESTART-KSTA: 3"
+              needrestart: "printf 'NEEDRESTART-%s\\n' 'KCUR: 7.0.1-1-pve' 'KEXP: 7.0.1-2-pve' 'KSTA: 3'"
+              proxmox-boot-tool: "exit 2"
               uptime: "echo 2026-01-01 00:00:00"
               find: ":"
               pvesh: "cat {{ test_bin.path }}/ha.json"
@@ -152,6 +153,56 @@
             that: test_ha == ['crm-command stop ct:1 300', 'set ct:1 --state started']
           vars:
             test_ha: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/ha.log').splitlines() }}"
+
+        - name: Create stand-ins for the boot tools
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/{{ item.key }}"
+            content: "{{ item.value }}"
+            mode: "0755"
+          loop: "{{ test_commands | dict2items }}"
+          loop_control:
+            label: "{{ item.key }}"
+          vars:
+            test_commands:
+              grub-pin: 'GRUB_DEFAULT="gnulinux-advanced-x>gnulinux-7.0.1-1-pve-advanced-x"'
+              unshare: |
+                #!/bin/sh
+                shift 3
+                echo "$@" >> {{ test_bin.path }}/boot.log
+              proxmox-boot-tool: |
+                #!/bin/sh
+                [ "$1" = status ] && exec cat {{ test_bin.path }}/boot
+                echo "$@" >> {{ test_bin.path }}/boot.log
+                case "$2" in
+                  pin) touch {{ test_bin.path }}/pin ;;
+                  unpin) rm -f {{ test_bin.path }}/pin ;;
+                  list) printf '%s\n' 'Manually selected kernels:' 6.9.1-1-pve '' 'Automatically selected kernels:' 7.0.1-2-pve ;;
+                esac
+
+        - name: Start a new kernel once with each boot setup, and always after a good run
+          ansible.builtin.include_tasks: tasks/start_once.yml
+          loop:
+            - loader: uefi
+              pinned: true
+              calls: ["{{ test_oneshot }}", "{{ test_keep }}", "{{ test_drop }}", kernel pin 7.0.1-1-pve, refresh]
+            - loader: uefi
+              refused: 1
+              pinned: false
+              calls: ["{{ test_oneshot }}", "{{ test_keep }}", "{{ test_drop }}", refresh, "{{ test_counter }}"]
+            - loader: grub
+              pinned: true
+              calls: ["{{ test_keep }}", "{{ test_drop }}", kernel pin 7.0.1-1-pve, refresh, "{{ test_grub }}"]
+          loop_control:
+            loop_var: test_boot
+            label: "{{ test_boot.loader }}"
+          vars:
+            test_oneshot: bootctl set-oneshot proxmox-7.0.1-2-pve.conf
+            test_keep: kernel add 7.0.1-1-pve
+            test_drop: kernel remove 6.9.1-1-pve
+            test_counter: mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries; mv $2.conf $2+1.conf sh AAAA-1111 proxmox-7.0.1-2-pve
+            test_grub: >-
+              mount /dev/disk/by-uuid/$1 /mnt; grub-reboot --boot-directory=/mnt "$2" sh AAAA-1111
+              gnulinux-advanced-x>gnulinux-7.0.1-2-pve-advanced-x
 
         - name: Describe a guest whose snapshot has another backup flag
           ansible.builtin.copy:
@@ -365,6 +416,14 @@
           ansible.builtin.file:
             path: "{{ test_run.path }}"
             state: absent
+
+    - name: Require that the pin goes only after the checks have passed
+      ansible.builtin.assert:
+        that:
+          - test_steps.index('Fail on any problem') < test_steps.index('Start the new kernel from now on')
+          - test_steps.index('Start the new kernel from now on') < test_steps.index('Forget the guests that ran before')
+      vars:
+        test_steps: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/upgrade/tasks/verify.yml') | from_yaml | map(attribute='name') }}"
 
     - name: Require old packages removed first, so the running kernel stays, and the headers before the kernel that needs them
       ansible.builtin.assert:

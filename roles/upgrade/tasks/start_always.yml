@@ -1,0 +1,28 @@
+---
+- name: Read the boot setup
+  ansible.builtin.command: proxmox-boot-tool status
+  register: upgrade_boot
+  changed_when: false
+  failed_when: upgrade_boot.rc not in [0, 2]
+
+- name: Make the newest kernel the default
+  when: upgrade_boot.rc == 0
+  block:
+    - name: Remove the pin of the old kernel
+      ansible.builtin.command: proxmox-boot-tool kernel unpin
+      changed_when: true
+
+    - name: Write the boot configuration without the pin
+      ansible.builtin.command: proxmox-boot-tool refresh
+      changed_when: true
+
+    # The firmware starts from one partition, so the others still hold the choice.
+    - name: Remove what is left of the one-time start
+      ansible.builtin.command:
+        argv: "{{ upgrade_on_partition + [upgrade_clean, 'sh', item] }}"
+      loop: "{{ upgrade_boot_partitions }}"
+      changed_when: true
+      vars:
+        upgrade_clean: >-
+          mount /dev/disk/by-uuid/$1 /mnt; rm -f /mnt/loader/entries/proxmox-*+*.conf;
+          [ ! -e /mnt/grub/grubenv ] || grub-editenv /mnt/grub/grubenv unset next_entry
