@@ -34,7 +34,41 @@
       when: upgrade_reboot_deferred
       changed_when: true
 
-    - name: Restart now and wait for the node
-      ansible.builtin.reboot:
-        reboot_timeout: "{{ upgrade_reboot_timeout }}"
+    - name: Restart now
       when: not upgrade_reboot_deferred
+      block:
+        - name: Read which HA guests run here
+          ansible.builtin.command:
+            argv: "{{ upgrade_reads.ha }}"
+          register: upgrade_ha_before
+          changed_when: false
+
+        # At a node shutdown HA gives a guest 60 seconds and then ends it hard.
+        - name: Shut the HA guests down
+          ansible.builtin.command:
+            argv: [ha-manager, crm-command, stop, "{{ item }}", "{{ upgrade_ha_stop_timeout }}"]
+          loop: "{{ upgrade_ha_guests }}"
+          changed_when: true
+
+        - name: Wait until they are stopped
+          ansible.builtin.command:
+            argv: "{{ upgrade_reads.ha }}"
+          register: upgrade_ha_now
+          until: >-
+            upgrade_ha_now.stdout | from_json | selectattr('type', 'eq', 'service') | selectattr('sid', 'in', upgrade_ha_guests)
+            | rejectattr('state', 'eq', 'stopped') | length == 0
+          retries: "{{ upgrade_wait_retries }}"
+          delay: "{{ upgrade_wait_delay }}"
+          changed_when: false
+
+        - name: Restart and wait for the node
+          ansible.builtin.reboot:
+            reboot_timeout: "{{ upgrade_reboot_timeout }}"
+      always:
+        # From another node, because this one may be down.
+        - name: Let HA start them again
+          ansible.builtin.command:
+            argv: [ha-manager, set, "{{ item }}", --state, started]
+          loop: "{{ upgrade_ha_guests }}"
+          delegate_to: "{{ upgrade_hold_writer }}"
+          changed_when: true
