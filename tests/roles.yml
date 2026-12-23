@@ -33,7 +33,15 @@
               zfs: |-
                 echo "$@" >> {{ test_bin.path }}/zfs.log
                 for last; do :; done
+                new() { printf '%s\t%s@hourly\n' {{ now().timestamp() | int - 3600 }} "$1"; }
+                old() { printf '%s\t%s@hourly\n' {{ now().timestamp() | int - 4 * 3600 }} "$1"; }
                 case "$*" in
+                  *"-t filesystem"*) printf '%s\n' "$last" "$last/child" ;;
+                  *"creation,name copy/fresh") old "$last"; new "$last"; new "$last/child" ;;
+                  *"creation,name copy/old-child") new "$last"; old "$last/child" ;;
+                  *"creation,name copy/no-child") new "$last" ;;
+                  *"creation,name copy/old-parent") old "$last"; new "$last/child" ;;
+                  *"creation,name copy/none") exit 1 ;;
                   *"creation,name"*) printf '%s\t%s\n' {{ now().timestamp() | int - 4 * 3600 }} tank/vm-1-disk-0@hourly ;;
                   *"-s creation"*) printf '%s\n' {{ test_snapshots | join(' ') }} ;;
                   "list "*) echo {{ test_snapshots | join(' ') }} | grep -qwF "$last" ;;
@@ -127,6 +135,22 @@
         - name: Require that only the target with the shorter limit refuses it
           ansible.builtin.assert:
             that: upgrade_state.pulled == ['default:vm-1-disk-0']
+
+        - name: Read the copies of datasets
+          ansible.builtin.include_role:
+            name: upgrade
+            tasks_from: copies.yml
+          vars:
+            upgrade_copy_datasets:
+              - {source: tank/fresh, host: 127.0.0.1, dataset: copy/fresh, max_age_hours: 3}
+              - {source: tank/old-child, host: 127.0.0.1, dataset: copy/old-child, max_age_hours: 3}
+              - {source: tank/no-child, host: 127.0.0.1, dataset: copy/no-child, max_age_hours: 3}
+              - {source: tank/old-parent, host: 127.0.0.1, dataset: copy/old-parent, max_age_hours: 3}
+              - {source: tank/none, host: 127.0.0.1, dataset: copy/none, max_age_hours: 3}
+
+        - name: Require every dataset without a fresh copy, parent or child
+          ansible.builtin.assert:
+            that: upgrade_state.stale == ['tank/old-child/child', 'tank/no-child/child', 'tank/old-parent', 'tank/none', 'tank/none/child']
       always:
         - name: Remove the stand-in commands
           ansible.builtin.file:
