@@ -59,6 +59,7 @@
         - "/etc/pve/local/qemu-server/104.conf:scsi0: local:base-9000-disk-0/vm-104-disk-0,size=8G"
         - "/etc/pve/local/qemu-server/104.conf:ide2: none,media=cdrom"
       pulled: ["local:vm-104-disk-0"]
+      metrics: [{item: {name: backup-age}, json: {data: {result: [{value: [0, "60"]}]}}}]
       dns: [{item: 192.0.2.1, rc: 0, stdout: 192.0.2.9}]
       events:
         - 1,Pre-Init,Memory,Uncorrectable ECC,Asserted
@@ -103,6 +104,7 @@
         state: {configs: "{{ test_healthy.configs + ['/etc/pve/local/lxc/103.conf:mp1: local:subvol-103-disk-1,mp=/data,replicate=0'] }}"}
         problem: "103"
       - {gate: copies, name: the pull target has no fresh snapshot, state: {pulled: []}, problem: "104"}
+      - {gate: metrics, name: a query returns nothing, state: {metrics: [{item: {name: backup-age}, json: {data: {result: []}}}]}, problem: backup-age}
       - {gate: dns, name: a DNS server is silent, state: {dns: [{item: 192.0.2.1, rc: 9, stdout: timed out}]}, problem: 192.0.2.1}
       - gate: events
         name: the BMC logged a memory error today

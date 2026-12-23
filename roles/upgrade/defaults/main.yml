@@ -41,6 +41,7 @@ upgrade_backup_server_vmid: null
 
 # Datasets on other nodes that hold pulled snapshots: a list of
 # {storage: <storage of the disks here>, host: <inventory host>, dataset: <parent of the copies>}.
+# An entry may set its own `max_age_hours`; the default is `upgrade_copy_max_age_hours`.
 upgrade_copy_targets: []
 
 # DNS servers that must resolve this name.
@@ -51,6 +52,12 @@ upgrade_dns_name: ""
 # An OpenBao health URL needs `?standbyok=true`: without the parameter
 # a healthy standby answers 429. A sealed member answers 503 either way.
 upgrade_health_urls: []
+
+# Prometheus-compatible server, and the PromQL queries that must each return a result before the upgrade:
+# a list of {name, query}, for example {name: backup-age, query: backup_age_seconds < 86400}.
+# A server that does not answer refuses too. An empty URL skips the queries.
+upgrade_metrics_url: ""
+upgrade_metrics_required: []
 
 # No other Semaphore task may be active in any project the token can read. Empty skips it.
 upgrade_semaphore_url: ""

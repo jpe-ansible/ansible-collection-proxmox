@@ -32,8 +32,9 @@
 - name: Add the disks with a fresh pulled snapshot
   ansible.builtin.set_fact:
     upgrade_state: "{{ upgrade_state | combine({'pulled': upgrade_state.pulled + item.stdout_lines
-      | select('gt', upgrade_copy_since | string) | select('match', upgrade_pulled_pattern)
+      | select('gt', upgrade_pulled_since | string) | select('match', upgrade_pulled_pattern)
       | map('regex_replace', upgrade_pulled_pattern, item.item.storage ~ ':' ~ '\\1') | unique}) }}"
   loop: "{{ upgrade_read_pulled.results }}"
   vars:
+    upgrade_pulled_since: "{{ now().timestamp() - item.item.max_age_hours | default(upgrade_copy_max_age_hours) * 3600 }}"
     upgrade_pulled_pattern: "^[0-9]+\\s{{ item.item.dataset | regex_escape }}/([^/@]+)@.*$"

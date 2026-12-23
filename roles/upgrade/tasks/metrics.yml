@@ -1,0 +1,13 @@
+---
+- name: Ask the metrics server
+  ansible.builtin.uri:
+    url: "{{ upgrade_metrics_url }}/api/v1/query?query={{ item.query | urlencode }}"
+  loop: "{{ upgrade_metrics_required if upgrade_metrics_url else [] }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: upgrade_read_metrics
+  check_mode: false
+
+- name: Add the answers to the state
+  ansible.builtin.set_fact:
+    upgrade_state: "{{ upgrade_state | combine({'metrics': upgrade_read_metrics.results}) }}"

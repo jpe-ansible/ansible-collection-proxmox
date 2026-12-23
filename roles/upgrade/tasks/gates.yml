@@ -44,6 +44,9 @@
 - name: Read the copies of the guests
   ansible.builtin.include_tasks: copies.yml
 
+- name: Read the required metrics
+  ansible.builtin.include_tasks: metrics.yml
+
 - name: Refuse on any problem
   ansible.builtin.include_tasks: assert.yml
   vars:
