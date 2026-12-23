@@ -113,10 +113,16 @@
           vars:
             test_calls: "{{ (test_zfs.content | b64decode).splitlines() }}"
 
-        - name: Create a stand-in for a node without guests
+        - name: Describe a guest whose snapshot has another backup flag
           ansible.builtin.copy:
-            dest: "{{ test_bin.path }}/grep"
-            content: "#!/bin/sh\nexit 1\n"
+            dest: "{{ test_bin.path }}/101.conf"
+            content: "mp0: local:subvol-101-disk-1,mp=/data\n[before]\nmp0: local:subvol-101-disk-1,mp=/data,backup=1\n"
+            mode: "0644"
+
+        - name: Create a stand-in that searches this guest only
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/find"
+            content: "#!/bin/sh\nshift 2\nexec /usr/bin/find {{ test_bin.path }} \"$@\"\n"
             mode: "0755"
 
         - name: Start with an empty state
@@ -135,6 +141,10 @@
         - name: Require that only the target with the shorter limit refuses it
           ansible.builtin.assert:
             that: upgrade_state.pulled == ['default:vm-1-disk-0']
+
+        - name: Require only the current configuration of the guest
+          ansible.builtin.assert:
+            that: "upgrade_state.configs == [test_bin.path ~ '/101.conf:mp0: local:subvol-101-disk-1,mp=/data']"
 
         - name: Read the copies of datasets
           ansible.builtin.include_role:
