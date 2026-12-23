@@ -12,6 +12,12 @@
       boot.log: ""
       boot: "AAAA-1111 is configured with: {{ test_loader }} (versions: 7.0.1-1-pve, 7.0.1-2-pve)\n"
       grub-pin: 'GRUB_DEFAULT="gnulinux-advanced-x>gnulinux-7.0.1-1-pve-advanced-x"'
+      proxmox-7.0.1-2-pve.conf: |
+        title Proxmox VE
+        version 7.0.1-2-pve
+        options root=ZFS=rpool/ROOT/pve-1 boot=zfs
+        linux /EFI/proxmox/7.0.1-2-pve/vmlinuz-7.0.1-2-pve
+      grub.cfg: "  linux /vmlinuz-7.0.1-2-pve root=x\n  linux /vmlinuz-7.0.1-1-pve root=x\n"
       unshare: |
         #!/bin/sh
         shift 3
@@ -41,13 +47,44 @@
     test_calls:
       uefi:
         - refresh
-        - mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries; mv $2.conf $2+1.conf sh AAAA-1111 proxmox-7.0.1-2-pve
+        - >-
+          mount /dev/disk/by-uuid/$1 /mnt; cd /mnt/loader/entries;
+          sed -i "s/^options.*/& $3/" $2.conf; mv $2.conf $2+1.conf sh AAAA-1111 proxmox-7.0.1-2-pve panic=10
       grub:
         - kernel pin 7.0.1-1-pve
         - refresh
         - >-
-          mount /dev/disk/by-uuid/$1 /mnt; grub-reboot --boot-directory=/mnt "$2" sh AAAA-1111
-          gnulinux-advanced-x>gnulinux-7.0.1-2-pve-advanced-x
+          mount /dev/disk/by-uuid/$1 /mnt;
+          sed -i "/^[[:space:]]*linux.*$3/s/\$/ $4/" /mnt/grub/grub.cfg;
+          grub-reboot --boot-directory=/mnt "$2" sh AAAA-1111
+          gnulinux-advanced-x>gnulinux-7.0.1-2-pve-advanced-x 7.0.1-2-pve panic=10
+
+- name: Run the sed lines of the role on the sample boot entries
+  ansible.builtin.command:
+    argv: "{{ ['sh', '-ec', 'sed ' ~ test_expression ~ ' \"$1\"', 'sh', test_bin.path ~ '/' ~ item.file, ''] + item.args }}"
+  register: test_sed
+  changed_when: false
+  loop:
+    - file: proxmox-7.0.1-2-pve.conf
+      task: Give the new kernel one start
+      line: upgrade_count
+      args: [panic=10]
+    - file: grub.cfg
+      task: Ask GRUB to start the new kernel once
+      line: upgrade_grub_once
+      args: [7.0.1-2-pve, panic=10]
+  loop_control:
+    label: "{{ item.file }}"
+  vars:
+    test_start_tasks: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/../roles/upgrade/tasks/start_once.yml') | from_yaml)[1].block }}"
+    test_line: "{{ (test_start_tasks | selectattr('name', 'eq', item.task) | first)['vars'][item.line] }}"
+    test_expression: "{{ test_line | regex_search('sed -i (\"[^\"]+\")', '\\1') | first }}"
+
+- name: Require the option on the line of the new kernel only
+  ansible.builtin.assert:
+    that:
+      - test_sed.results[0].stdout_lines | select('search', 'panic') | list == ['options root=ZFS=rpool/ROOT/pve-1 boot=zfs panic=10']
+      - test_sed.results[1].stdout_lines | select('search', 'panic') | list == ['  linux /vmlinuz-7.0.1-2-pve root=x panic=10']
 
 - name: Finish a good run
   ansible.builtin.include_role:

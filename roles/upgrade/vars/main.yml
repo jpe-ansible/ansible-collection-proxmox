@@ -44,6 +44,8 @@ upgrade_boot_grub: "{{ 'uefi (versions' not in upgrade_boot.stdout }}"
 upgrade_grub_pin_file: /etc/default/grub.d/proxmox-kernel-pin.cfg
 # Runs a shell line in its own mount namespace, so a mount ends with it. proxmox-boot-tool does the same.
 upgrade_on_partition: [unshare, --mount, sh, -ec]
+# Kernel option of the one-time start: restart ten seconds after a crash. The sysctl value works only in a running system.
+upgrade_once_option: panic=10
 
 # The first package brings the headers of a new kernel series, the second those of a new kernel in the running series.
 upgrade_kernel_headers:
