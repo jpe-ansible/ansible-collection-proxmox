@@ -24,4 +24,7 @@ seconds, and lets HA start them again afterwards, also when the restart fails.
 
 Include the role with `tasks_from: gates` or `tasks_from: verify` to run only the gates or only the after checks.
 
+After the restart the role waits until the node has started its own guests, then starts each guest that ran before and is
+still off, except HA guests. It names each guest that was off before and now runs because of `onboot`, and stops none.
+
 Every variable is described in [defaults/main.yml](defaults/main.yml).

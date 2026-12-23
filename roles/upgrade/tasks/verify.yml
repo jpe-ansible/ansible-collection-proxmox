@@ -3,15 +3,11 @@
   ansible.builtin.include_role:
     name: quorum_guard
 
-- name: Read the guests that ran before
-  ansible.builtin.command:
-    argv: "{{ upgrade_reads_after.before }}"
-  register: upgrade_read_before
-  changed_when: false
-  check_mode: false
-
 - name: Wait for the guests
   block:
+    - name: Start the guests that ran before
+      ansible.builtin.include_tasks: start.yml
+
     - name: Wait until every guest that ran before runs again
       ansible.builtin.command:
         argv: "{{ upgrade_reads.guests }}"
@@ -32,6 +28,13 @@
   ansible.builtin.include_tasks: state.yml
   vars:
     upgrade_reads_extra: "{{ upgrade_reads_after }}"
+
+- name: Name the guests that run now and were off before
+  ansible.builtin.debug:
+    msg: "{{ item.vmid }} {{ item.name | default('') }} was off before the upgrade. It starts with the node because onboot is on."
+  loop: "{{ upgrade_new_guests }}"
+  loop_control:
+    label: "{{ item.vmid }}"
 
 - name: Name the guests that did not shut down cleanly
   ansible.builtin.debug:
