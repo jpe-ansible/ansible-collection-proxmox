@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.3.1...v0.4.0) (2026-12-23)
+
+
+### Features
+
+* **upgrade:** shut HA guests down before the restart ([#9](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/9)) ([290b2f2](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/290b2f25322c39f7bb11fb425820eacc5cf88c0d))
+* **upgrade:** start the guests that ran before the upgrade ([#11](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/11)) ([bdb1ea0](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/bdb1ea0d13fcf42f82b9d8dbf75767b63474e957))
+
+
+### Bug Fixes
+
+* **upgrade:** install the kernel headers before the new kernel ([#10](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/10)) ([3569c2c](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/3569c2cf6bc8dc2d892a2abecbf293fb4ecf75d4))
+
 ## [0.3.1](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.3.0...v0.3.1) (2026-12-23)
 
 
