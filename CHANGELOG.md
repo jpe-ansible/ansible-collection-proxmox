@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.6.1...v0.7.0) (2026-12-24)
+
+
+### Features
+
+* **agent:** qwen-code-local run j-435b231f6967a3f9 ([8cbaeec](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/8cbaeecec20cb4219572aa8b1f716bee2a3c28fa))
+* describe the arguments of repositories and quorum_guard and snapshot and nvidia_driver ([#19](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/19)) ([8cbaeec](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/8cbaeecec20cb4219572aa8b1f716bee2a3c28fa))
+
 ## [0.6.1](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.6.0...v0.6.1) (2026-12-23)
 
 
