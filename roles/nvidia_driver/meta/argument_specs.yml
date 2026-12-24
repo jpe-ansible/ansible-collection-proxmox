@@ -1,0 +1,26 @@
+---
+argument_specs:
+  main:
+    short_description: Install one exact version of the open kernel driver
+    description:
+      Installs one exact driver version with DKMS, keeps the free driver away from the card, and creates the device nodes at boot.
+    options:
+      nvidia_driver_version:
+        description: The exact driver version the role pins and installs.
+        type: str
+        default: "595.91.07"
+      nvidia_driver_repository:
+        description: The apt repository the driver packages are downloaded from.
+        type: str
+        default: https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/
+      nvidia_driver_repository_key:
+        description: The URL of the public key the repository is signed with, which the role by default derives from the repository URL.
+        type: str
+      nvidia_driver_headers:
+        description: The kernel headers package the driver module is built against; the default metapackage follows the default kernel of the host.
+        type: str
+        default: proxmox-default-headers
+      nvidia_driver_power_limit_w:
+        description: The board power limit in watts the boot unit applies; null keeps the factory limit.
+        type: int
+        default: null

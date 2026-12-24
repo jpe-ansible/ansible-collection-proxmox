@@ -1,0 +1,19 @@
+---
+argument_specs:
+  main:
+    short_description: Wait for every expected vote of the cluster and require spare quorum
+    description:
+      Waits until every expected vote of the cluster is present, and fails when the cluster cannot lose the configured number of votes.
+    options:
+      quorum_guard_min_headroom:
+        description: The number of votes the cluster must be able to lose and still stay quorate.
+        type: int
+        default: 1
+      quorum_guard_retries:
+        description: The number of times the role checks the cluster status while waiting for every expected vote.
+        type: int
+        default: 60
+      quorum_guard_delay:
+        description: The number of seconds the role waits between two checks of the cluster status.
+        type: int
+        default: 10

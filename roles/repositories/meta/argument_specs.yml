@@ -1,0 +1,35 @@
+---
+argument_specs:
+  main:
+    short_description: Declare the apt sources of the node
+    description:
+      Declares each apt source of the node from the list in the options, and removes the files listed for removal.
+    options:
+      repositories_sources:
+        description: >-
+          The apt sources to declare, each entry giving the name, the mirror,
+          the suites, the components, the signing keyring and whether the source is enabled.
+        type: list
+        elements: dict
+        default:
+          - name: proxmox
+            uris: http://download.proxmox.com/debian/pve
+            suites: trixie
+            components: pve-no-subscription
+            signed_by: /usr/share/keyrings/proxmox-archive-keyring.gpg
+          - name: ceph
+            uris: http://download.proxmox.com/debian/ceph-squid
+            suites: trixie
+            components: no-subscription
+            signed_by: /usr/share/keyrings/proxmox-archive-keyring.gpg
+          - name: pve-enterprise
+            uris: https://enterprise.proxmox.com/debian/pve
+            suites: trixie
+            components: pve-enterprise
+            signed_by: /usr/share/keyrings/proxmox-archive-keyring.gpg
+            enabled: false
+      repositories_absent:
+        description: The files to remove, for example sources or proxy settings that other tools left behind.
+        type: list
+        elements: path
+        default: []
