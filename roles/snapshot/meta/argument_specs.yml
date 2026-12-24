@@ -1,0 +1,19 @@
+---
+argument_specs:
+  main:
+    short_description: Snapshot the dataset of the node and prune the old snapshots
+    description:
+      Creates a timestamped snapshot of the dataset of the node, and removes the oldest snapshots with this prefix until the configured number is kept.
+    options:
+      snapshot_dataset:
+        description: The dataset of the node the role snapshots; the default is the root dataset the installer creates.
+        type: str
+        default: rpool/ROOT/pve-1
+      snapshot_prefix:
+        description: The prefix of the snapshot names the role creates; only snapshots with this prefix are removed.
+        type: str
+        default: pre-upgrade
+      snapshot_keep:
+        description: The number of snapshots with this prefix to keep, the new one included; the older ones are removed.
+        type: int
+        default: 4
