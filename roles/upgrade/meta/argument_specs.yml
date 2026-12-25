@@ -158,6 +158,7 @@ argument_specs:
       upgrade_hold_writer:
         type: str
         description: Member that writes the hold file and starts the high availability guests again.
+        default: "{{ groups['all'] | difference([inventory_hostname]) | first | default(inventory_hostname) }}"
       upgrade_notify_url:
         type: str
         description: Destination that receives the one failure message of the run.

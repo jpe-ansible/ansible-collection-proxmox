@@ -16,6 +16,7 @@ argument_specs:
       nvidia_driver_repository_key:
         description: The URL of the public key the repository is signed with, which the role by default derives from the repository URL.
         type: str
+        default: "{{ nvidia_driver_repository }}8793F200.pub"
       nvidia_driver_headers:
         description: The kernel headers package the driver module is built against; the default metapackage follows the default kernel of the host.
         type: str

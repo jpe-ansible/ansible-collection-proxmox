@@ -3,7 +3,7 @@ galaxy_info:
   author: jpe-ansible
   description: Upgrade one Proxmox VE node between gates and after checks
   license: Apache-2.0
-  min_ansible_version: "2.18"
+  min_ansible_version: "2.21"
   platforms:
     - name: Debian
       versions:

@@ -3,7 +3,7 @@ galaxy_info:
   author: jpe-ansible
   description: Run one pct set on a container while keeping its protection setting
   license: Apache-2.0
-  min_ansible_version: "2.18"
+  min_ansible_version: "2.21"
   platforms:
     - name: Debian
       versions:

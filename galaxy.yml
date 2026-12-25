@@ -16,6 +16,8 @@ tags:
   - proxmox
   - virtualization
 repository: https://github.com/jpe-ansible/ansible-collection-proxmox
+documentation: https://github.com/jpe-ansible/ansible-collection-proxmox
+homepage: https://github.com/jpe-ansible/ansible-collection-proxmox
 issues: https://github.com/jpe-ansible/ansible-collection-proxmox/issues
 build_ignore:
   - "*.tar.gz"
