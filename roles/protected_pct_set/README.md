@@ -11,7 +11,7 @@ Runs one `pct set` on a container and keeps its protection: protection is lifted
     - role: jacobpevans.proxmox.protected_pct_set
       vars:
         protected_pct_set_vmid: 101
-        protected_pct_set_option: mp0
+        protected_pct_set_option: --mp0
         protected_pct_set_value: local:subvol-101-disk-1,mp=/data
 ```
 

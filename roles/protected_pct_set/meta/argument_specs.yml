@@ -10,7 +10,7 @@ argument_specs:
         type: int
         required: true
       protected_pct_set_option:
-        description: The `pct set` option to change, for example `cores` or `mp0`.
+        description: The `pct set` option to change, with its dashes, for example `--cores` or `--mp0`.
         type: str
         required: true
       protected_pct_set_value:

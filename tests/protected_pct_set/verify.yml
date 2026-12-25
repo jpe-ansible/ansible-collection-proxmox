@@ -40,13 +40,13 @@
             name: protected_pct_set
           vars:
             protected_pct_set_vmid: 101
-            protected_pct_set_option: cores
+            protected_pct_set_option: --cores
             protected_pct_set_value: "4"
 
         - name: Require that the protection was lifted, the option set and the protection restored
           ansible.builtin.assert:
             that:
-              - test_calls == ['config 101', 'set 101 --protection 0', 'set 101 cores 4', 'set 101 --protection 1']
+              - test_calls == ['config 101', 'set 101 --protection 0', 'set 101 --cores 4', 'set 101 --protection 1']
               - lookup('ansible.builtin.file', test_bin.path ~ '/protection') | trim == '1'
             quiet: true
           vars:
@@ -68,12 +68,12 @@
             name: protected_pct_set
           vars:
             protected_pct_set_vmid: 102
-            protected_pct_set_option: mp0
+            protected_pct_set_option: --mp0
             protected_pct_set_value: local:subvol-102-disk-1,mp=/data
 
         - name: Require that the protection of an unprotected container was never touched
           ansible.builtin.assert:
-            that: test_calls == ['config 102', 'set 102 mp0 local:subvol-102-disk-1,mp=/data']
+            that: test_calls == ['config 102', 'set 102 --mp0 local:subvol-102-disk-1,mp=/data']
             quiet: true
           vars:
             test_calls: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/pct.log').splitlines() }}"
@@ -91,7 +91,7 @@
                 name: protected_pct_set
               vars:
                 protected_pct_set_vmid: 101
-                protected_pct_set_option: cores
+                protected_pct_set_option: --cores
                 protected_pct_set_value: refuse
 
             - name: Record that the rejection was accepted
