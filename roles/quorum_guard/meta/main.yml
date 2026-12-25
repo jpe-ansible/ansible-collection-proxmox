@@ -3,7 +3,7 @@ galaxy_info:
   author: jpe-ansible
   description: Require full votes and spare quorum in a Proxmox VE cluster
   license: Apache-2.0
-  min_ansible_version: "2.18"
+  min_ansible_version: "2.21"
   platforms:
     - name: Debian
       versions:

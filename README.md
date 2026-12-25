@@ -25,6 +25,13 @@ collections:
 
 It needs `community.general`, see [requirements.yml](requirements.yml).
 
+Or build and install from a local checkout:
+
+```shell
+ansible-galaxy collection build
+ansible-galaxy collection install ./jacobpevans-proxmox-*.tar.gz
+```
+
 ## Upgrade
 
 ```yaml
@@ -48,6 +55,17 @@ To run only the gates or only the after checks, include the role with `tasks_fro
 ansible-galaxy collection install -r requirements.yml
 ANSIBLE_ROLES_PATH=roles ansible-playbook -i localhost, tests/site.yml
 ```
+
+## Tested with
+
+- `ansible-core` 2.21 and 2.22
+
+## Support and contributing
+
+- Report issues on [GitHub Issues](https://github.com/jpe-ansible/ansible-collection-proxmox/issues).
+- This collection follows the [Ansible Code of Conduct](https://docs.ansible.com/ansible/latest/community/code_of_conduct.html).
+- Releases follow [Semantic Versioning](https://semver.org/); see [CHANGELOG.md](CHANGELOG.md).
+- See the [Ansible collections contributor guide](https://docs.ansible.com/projects/ansible/latest/community/collection_contributors/index.html).
 
 ## Licence
 
