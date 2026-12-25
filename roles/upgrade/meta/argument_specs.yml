@@ -42,7 +42,8 @@ argument_specs:
         description: Modules that must be built for the next kernel before the restart.
       upgrade_ha_shutdown_policy:
         type: str
-        description: Policy that the run applies to high availability guests before the restart.
+        description: >-
+          Shutdown policy for high availability guests that the cluster must already have; the run stops at any other.
         default: freeze
       upgrade_ha_stop_timeout:
         type: int
@@ -71,7 +72,9 @@ argument_specs:
         default: ""
       upgrade_backup_server_vmid:
         type: int
-        description: Guest that runs the backup server whose own guests do not count for the copy check.
+        description: >-
+          Guest that runs the backup server. On its own node backups do not count as copies, so the guests there need
+          replication or pulled snapshots.
         default: null
       upgrade_copy_targets:
         type: list
@@ -142,7 +145,7 @@ argument_specs:
         default: 60
       upgrade_wait_retries:
         type: int
-        description: Attempts to wait for guests and services to return after the restart.
+        description: Attempts to wait for guests to stop or return and for services to answer.
         default: 60
       upgrade_wait_delay:
         type: int
