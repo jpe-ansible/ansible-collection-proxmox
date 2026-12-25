@@ -4,3 +4,12 @@
 
 - name: Test the supporting roles
   ansible.builtin.import_playbook: roles.yml
+
+- name: Verify the hardware facts parsers
+  ansible.builtin.import_playbook: hardware_facts/verify.yml
+
+- name: Run the hardware facts role with stand-in commands
+  ansible.builtin.import_playbook: hardware_facts/role.yml
+
+- name: Verify that pct set keeps the container protection
+  ansible.builtin.import_playbook: protected_pct_set/verify.yml

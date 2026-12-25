@@ -1,0 +1,31 @@
+---
+argument_specs:
+  main:
+    short_description: Run one pct set while keeping the container protection
+    description:
+      Runs one `pct set` on a container, lifts its protection for that call only, and restores the protection the container had before.
+    options:
+      protected_pct_set_vmid:
+        description: The id of the container the option is set on.
+        type: int
+        required: true
+      protected_pct_set_option:
+        description: The `pct set` option to change, with its dashes, for example `--cores` or `--mp0`.
+        type: str
+        required: true
+      protected_pct_set_value:
+        description: The value the option is set to, for example a mount point definition.
+        type: str
+        required: true
+      protected_pct_set_script:
+        description: >-
+          The shell script the role runs, which reads the protection of the container, lifts it, sets the option
+          and restores the protection; it exits with the code of `pct set`.
+        type: str
+        default: |
+          set -u
+          prot=$(pct config "$1" | sed -n 's/^protection: //p')
+          if [ "$prot" = 1 ]; then pct set "$1" --protection 0 || exit 1; fi
+          pct set "$1" "$2" "$3"; rc=$?
+          if [ "$prot" = 1 ]; then pct set "$1" --protection 1 || rc=1; fi
+          exit "$rc"

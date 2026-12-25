@@ -1,0 +1,64 @@
+---
+# Run the role itself against the same fixtures the parsers are verified with.
+- name: Run the hardware facts role with stand-in commands
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars_files:
+    - fixtures.yml
+  vars:
+    # A play var outranks the host fact the role's own setup call writes, so the fixture drives are the ones reported.
+    ansible_devices: "{{ fixture_ansible_devices }}"
+  tasks:
+    - name: Create a directory for the stand-in commands
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Test in that directory
+      environment:
+        PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Write what the read commands report
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/{{ item.key }}"
+            content: "{{ item.value }}"
+            mode: "0644"
+          loop:
+            - {key: memory.txt, value: "{{ fixture_dmi_memory }}"}
+            - {key: psu.txt, value: "{{ fixture_dmi_psu }}"}
+            - {key: lspci.txt, value: "{{ fixture_lspci }}\n"}
+          loop_control:
+            label: "{{ item.key }}"
+
+        - name: Create the stand-in commands
+          ansible.builtin.include_tasks: ../tasks/stand_ins.yml
+          vars:
+            test_commands:
+              dmidecode: |-
+                case "$*" in (*17) cat {{ test_bin.path }}/memory.txt ;; (*39) cat {{ test_bin.path }}/psu.txt ;; esac
+              lspci: "cat {{ test_bin.path }}/lspci.txt"
+
+        # The Proxmox API reads the drives through a role this collection does not carry, so this host is not in that group.
+        - name: Report every category of a host outside the Proxmox group
+          ansible.builtin.include_role:
+            name: hardware_facts
+          vars:
+            hardware_facts_proxmox_group: ""
+
+        - name: Require the parsed hardware in the report
+          ansible.builtin.assert:
+            that:
+              - hardware_facts_report.memory.modules | map(attribute='Locator') | list == ['DIMM_A1', 'DIMM_B1']
+              - hardware_facts_report.psu.units | map(attribute='Location') | list == ['PSU1', 'PSU2']
+              - hardware_facts_report.pci | length == 5
+              - hardware_facts_report.gpus | length == 2
+              - hardware_facts_report.disks | map(attribute='name') | list == ['nvme0n1', 'sda']
+              - hardware_facts_report.pools == {}
+            quiet: true
+      always:
+        - name: Remove the stand-in commands
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent

@@ -1,0 +1,114 @@
+---
+# Offline proof that one `pct set` runs with the protection lifted and restored: a stand-in `pct` logs every call.
+- name: Verify that pct set keeps the container protection
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  tasks:
+    - name: Create a directory for the stand-in commands
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Test in that directory
+      environment:
+        PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Create a stand-in that logs its calls, remembers the protection and refuses one value
+          ansible.builtin.include_tasks: ../tasks/stand_ins.yml
+          vars:
+            test_commands:
+              pct: |-
+                echo "$@" >> {{ test_bin.path }}/pct.log
+                if [ "$1" = config ]; then
+                  [ "$(cat {{ test_bin.path }}/protection)" = 1 ] && echo "protection: 1"
+                  exit 0
+                fi
+                if [ "$3" = --protection ]; then echo "$4" > {{ test_bin.path }}/protection; exit 0; fi
+                [ "$4" = refuse ] && exit 1
+                exit 0
+
+        - name: Describe a protected container
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/protection"
+            content: "1\n"
+            mode: "0644"
+
+        - name: Set one option of the protected container
+          ansible.builtin.include_role:
+            name: protected_pct_set
+          vars:
+            protected_pct_set_vmid: 101
+            protected_pct_set_option: --cores
+            protected_pct_set_value: "4"
+
+        - name: Require that the protection was lifted, the option set and the protection restored
+          ansible.builtin.assert:
+            that:
+              - test_calls == ['config 101', 'set 101 --protection 0', 'set 101 --cores 4', 'set 101 --protection 1']
+              - lookup('ansible.builtin.file', test_bin.path ~ '/protection') | trim == '1'
+            quiet: true
+          vars:
+            test_calls: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/pct.log').splitlines() }}"
+
+        - name: Describe an unprotected container
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/protection"
+            content: "0\n"
+            mode: "0644"
+
+        - name: Forget the earlier calls
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}/pct.log"
+            state: absent
+
+        - name: Set one option of the unprotected container
+          ansible.builtin.include_role:
+            name: protected_pct_set
+          vars:
+            protected_pct_set_vmid: 102
+            protected_pct_set_option: --mp0
+            protected_pct_set_value: local:subvol-102-disk-1,mp=/data
+
+        - name: Require that the protection of an unprotected container was never touched
+          ansible.builtin.assert:
+            that: test_calls == ['config 102', 'set 102 --mp0 local:subvol-102-disk-1,mp=/data']
+            quiet: true
+          vars:
+            test_calls: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/pct.log').splitlines() }}"
+
+        - name: Restore the protection of the container
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/protection"
+            content: "1\n"
+            mode: "0644"
+
+        - name: Fail on an option the platform rejects
+          block:
+            - name: Set the rejected option of the protected container
+              ansible.builtin.include_role:
+                name: protected_pct_set
+              vars:
+                protected_pct_set_vmid: 101
+                protected_pct_set_option: --cores
+                protected_pct_set_value: refuse
+
+            - name: Record that the rejection was accepted
+              ansible.builtin.set_fact:
+                test_pct_accepted: true
+          rescue:
+            - name: Require that the container is protected again although the option failed
+              ansible.builtin.assert:
+                that: lookup('ansible.builtin.file', test_bin.path ~ '/protection') | trim == '1'
+                quiet: true
+
+        - name: Require the refusal of the rejected option
+          ansible.builtin.assert:
+            that: test_pct_accepted is not defined
+            quiet: true
+      always:
+        - name: Remove the stand-in commands
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent
