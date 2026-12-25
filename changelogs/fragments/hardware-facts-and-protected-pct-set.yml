@@ -1,0 +1,4 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.hardware_facts - report the hardware a node contains, in the run log or as one controller-side artifact.
+  - jacobpevans.proxmox.protected_pct_set - run one ``pct set`` on a container and keep the protection setting it had.

@@ -1,0 +1,93 @@
+---
+argument_specs:
+  main:
+    short_description: Report the hardware a node physically contains
+    description: >-
+      Reads the board, the CPU, the memory modules, the PCI devices, the display adapters, the drives, the power
+      supplies and the pools the drives belong to, and reports them in the run log or writes them as one
+      controller-side artifact. Every command is a read; nothing is installed, changed or restarted.
+    options:
+      hardware_facts_categories:
+        description: >-
+          The categories to gather, as a list or as one comma-separated string; empty gathers every category of
+          hardware_facts_all_categories.
+        type: raw
+        default: []
+      hardware_facts_all_categories:
+        description: Every category the role gathers; a request that names another one is refused.
+        type: list
+        elements: str
+        default: [board, cpu, memory, pci, disks, gpus, psu, pools]
+      hardware_facts_output:
+        description: >-
+          Where the report goes; `report` prints the facts of each host in the run log and writes nothing,
+          `artifact` also writes the controller-side file of hardware_facts_artifact.
+        type: str
+        default: report
+      hardware_facts_artifact:
+        description: The controller-side file that `artifact` writes whole for the hosts of the play.
+        type: str
+        default: "{{ playbook_dir }}/../.artifacts/hardware-facts.json"
+      hardware_facts_group:
+        description: >-
+          The inventory group the artifact must cover in full; a play that targeted fewer of its hosts refuses to
+          write the artifact. Empty guards nothing, which suits the look at one host.
+        type: str
+        default: ""
+      hardware_facts_allow_partial:
+        description: Writes the artifact although the play targeted fewer hosts than hardware_facts_group holds.
+        type: bool
+        default: false
+      hardware_facts_proxmox_group:
+        description: >-
+          The inventory group whose hosts read their drives through the Proxmox API; every other host reports its
+          ansible_devices fact.
+        type: str
+        default: proxmox
+      hardware_facts_disk_ignore_prefixes:
+        description: The device name prefixes that are not physical drives and so stay out of the report.
+        type: list
+        elements: str
+        default: [loop, ram, zd, dm-, sr, fd, nbd]
+      hardware_facts_gpu_classes:
+        description: The `lspci` class names that count as a display adapter.
+        type: list
+        elements: str
+        default: [VGA compatible controller, 3D controller, Display controller]
+      hardware_facts_dmi_memory_fields:
+        description: The SMBIOS fields kept from each memory module record.
+        type: list
+        elements: str
+        default:
+          - Locator
+          - Size
+          - Type
+          - Speed
+          - Configured Memory Speed
+          - Manufacturer
+          - Part Number
+          - Serial Number
+      hardware_facts_dmi_psu_fields:
+        description: The SMBIOS fields kept from each power supply record.
+        type: list
+        elements: str
+        default:
+          - Name
+          - Location
+          - Status
+          - Max Power Capacity
+          - Manufacturer
+          - Model Part Number
+          - Serial Number
+      hardware_facts_lspci_tolerate_missing:
+        description: Reports an empty PCI listing instead of failing when `lspci` is missing or answers with an error.
+        type: bool
+        default: false
+      hardware_facts_dmi_skip_key:
+        description: The SMBIOS field whose value drops a whole record; empty keeps every record.
+        type: str
+        default: ""
+      hardware_facts_dmi_skip_value:
+        description: The value of hardware_facts_dmi_skip_key that drops a record, for example an empty memory slot.
+        type: str
+        default: ""
