@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.7.0...v0.8.0) (2026-12-25)
+
+
+### Features
+
+* describe the arguments of upgrade ([#21](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/21)) ([6dcd4d9](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/6dcd4d9544a185fdaa2db128f2120f30fa253428))
+
 ## [0.7.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.6.1...v0.7.0) (2026-12-24)
 
 
