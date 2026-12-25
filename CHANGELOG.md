@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.8.0...v0.9.0) (2026-12-25)
+
+
+### Features
+
+* **hardware_facts:** add the hardware facts and protected pct roles ([#23](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/23)) ([2574252](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/25742529561dc0ce76fedcf80b7cc5f137787ed6))
+
 ## [0.8.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.7.0...v0.8.0) (2026-12-25)
 
 
