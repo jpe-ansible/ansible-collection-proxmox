@@ -1,0 +1,161 @@
+---
+# Argument spec for the upgrade role: ansible-doc renders it, and Ansible
+# checks and coerces every value when the role starts.
+argument_specs:
+  main:
+    short_description: Upgrades a node with pre-checks, gates and a controlled restart
+    description: >-
+      Runs the upgrade of a node: it records the state before the first change, checks the preconditions and the
+      copies of the guests, passes the gates, installs the selected release and restarts the node when the installed
+      packages require it.
+    options:
+      upgrade_release:
+        type: str
+        description: Release of the platform that this run may install.
+        default: "9.3"
+      upgrade_reboot_deferred:
+        type: bool
+        description: Ends the run after asking for a restart instead of waiting for the node to return.
+        default: false
+      upgrade_reboot_timeout:
+        type: int
+        description: Seconds to wait for the node to answer again after the restart.
+        default: 2400
+      upgrade_reboot_packages:
+        type: list
+        elements: str
+        description: Packages whose installation since the last boot forces a restart.
+        default:
+          - lxc-pve
+          - lxcfs
+          - pve-manager
+          - pve-qemu-kvm
+          - qemu-server
+          - zfsutils-linux
+      upgrade_nvidia_driver:
+        type: bool
+        description: Installs the graphics driver with the upgrade and the restart.
+        default: false
+      upgrade_dkms_modules:
+        type: list
+        elements: str
+        description: Modules that must be built for the next kernel before the restart.
+      upgrade_ha_shutdown_policy:
+        type: str
+        description: Policy that the run applies to high availability guests before the restart.
+        default: freeze
+      upgrade_ha_stop_timeout:
+        type: int
+        description: Seconds a high availability guest gets to shut down before the restart.
+        default: 300
+      upgrade_root_min_free_gib:
+        type: int
+        description: Gibibytes that must be free on the root filesystem before the upgrade.
+        default: 10
+      upgrade_smart_required:
+        type: bool
+        description: Refuses the run when a disk reports no self-monitoring data.
+        default: true
+      upgrade_copy_max_age_hours:
+        type: int
+        description: Maximum age in hours of a copy of a guest disk for it to count as protected.
+        default: 30
+      upgrade_backup_exempt_vmids:
+        type: list
+        elements: int
+        description: Guests that need no copy before the upgrade.
+        default: []
+      upgrade_backup_storage:
+        type: str
+        description: Storage that holds the guest backups used by the copy check.
+        default: ""
+      upgrade_backup_server_vmid:
+        type: int
+        description: Guest that runs the backup server whose own guests do not count for the copy check.
+        default: null
+      upgrade_copy_targets:
+        type: list
+        elements: dict
+        description: Datasets on other nodes that hold pulled snapshots of the disks of this node.
+        default: []
+      upgrade_copy_datasets:
+        type: list
+        elements: dict
+        description: Filesystems outside the guest disks whose copies must be fresh.
+        default: []
+      upgrade_dns_servers:
+        type: list
+        elements: str
+        description: Servers that must resolve the checked name before and after the upgrade.
+        default: []
+      upgrade_dns_name:
+        type: str
+        description: Name that the listed servers must resolve.
+        default: ""
+      upgrade_health_urls:
+        type: list
+        elements: dict
+        description: Services that must answer successfully before and after the upgrade.
+        default: []
+      upgrade_metrics_url:
+        type: str
+        description: Server that answers the metric queries used as gates.
+        default: ""
+      upgrade_metrics_required:
+        type: list
+        elements: dict
+        description: Queries that must each return a result before the upgrade.
+        default: []
+      upgrade_semaphore_url:
+        type: str
+        description: Server that reports the tasks active in the scheduler.
+        default: ""
+      upgrade_semaphore_token:
+        type: str
+        no_log: true
+        description: Token that the run uses to read the active tasks of the scheduler.
+        default: ""
+      upgrade_event_log:
+        type: bool
+        description: Refuses the run on matching entries of the controller event log.
+        default: false
+      upgrade_event_log_days:
+        type: int
+        description: Days of the controller event log that the run examines.
+        default: 30
+      upgrade_event_log_pattern:
+        type: str
+        description: Regular expression that matches the event log entries which refuse the run.
+        default: (?i)uncorrectable|non-recoverable|critical|machine check
+      upgrade_verify_commands:
+        type: list
+        elements: list
+        description: Commands that must succeed after the restart, each given as a list of arguments.
+        default: []
+      upgrade_verify_backup_vmid:
+        type: int
+        description: Guest that is backed up as the last check after the restart.
+        default: null
+      upgrade_idle_retries:
+        type: int
+        description: Attempts to wait for other tasks to end before the gates.
+        default: 60
+      upgrade_wait_retries:
+        type: int
+        description: Attempts to wait for guests and services to return after the restart.
+        default: 60
+      upgrade_wait_delay:
+        type: int
+        description: Seconds between two waiting attempts.
+        default: 10
+      upgrade_hold_file:
+        type: path
+        description: Cluster-wide file that later runs refuse to start while it exists.
+        default: /etc/pve/upgrade-hold
+      upgrade_hold_writer:
+        type: str
+        description: Member that writes the hold file and starts the high availability guests again.
+      upgrade_notify_url:
+        type: str
+        description: Destination that receives the one failure message of the run.
+        default: ""
