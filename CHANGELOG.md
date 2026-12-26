@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.9.0...v0.10.0) (2026-12-25)
+
+
+### Features
+
+* meet the Ansible collection requirements ([#26](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/26)) ([c464de2](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/c464de23b3a64a237aff4556637907e0defe5c3d))
+
 ## [0.9.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.8.0...v0.9.0) (2026-12-25)
 
 
