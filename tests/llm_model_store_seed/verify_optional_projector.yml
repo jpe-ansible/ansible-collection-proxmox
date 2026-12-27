@@ -1,0 +1,74 @@
+---
+- name: Verify the model-store seeder selects and verifies an optional projector
+  hosts: localhost
+  gather_facts: false
+
+  vars:
+    llm_model_store_seed_target_path: /var/lib/llm
+    llm_model_store_seed_hf_meta:
+      json:
+        siblings:
+          - rfilename: fixture.gguf
+            lfs:
+              sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          - rfilename: mmproj-fixture.gguf
+            lfs:
+              sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
+  tasks:
+    - name: Define a GGUF-only catalog fixture
+      ansible.builtin.set_fact:
+        llm_model_store_seed_model:
+          name: image-text model
+          hf_repo: example-org/example-model-GGUF
+          hf_revision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          gguf: fixture.gguf
+
+    - name: Select the GGUF-only fixture files
+      ansible.builtin.include_tasks: ../../roles/llm_model_store_seed/tasks/select_model_files.yml
+
+    - name: Assert a catalog entry without mmproj_file selects only its GGUF
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - llm_model_store_seed_files == ['fixture.gguf']
+
+    - name: Resolve the GGUF-only fixture checksum
+      ansible.builtin.include_tasks: ../../roles/llm_model_store_seed/tasks/resolve_file_checksum.yml
+      vars:
+        llm_model_store_seed_file: fixture.gguf
+
+    - name: Assert the GGUF uses its pinned LFS checksum
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - llm_model_store_seed_file_sha256 == 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+
+    - name: Define an image-text catalog fixture with its projector
+      ansible.builtin.set_fact:
+        llm_model_store_seed_model:
+          name: image-text model
+          hf_repo: example-org/example-model-GGUF
+          hf_revision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          gguf: fixture.gguf
+          mmproj_file: mmproj-fixture.gguf
+
+    - name: Select the image-text fixture files
+      ansible.builtin.include_tasks: ../../roles/llm_model_store_seed/tasks/select_model_files.yml
+
+    - name: Assert the image-text entry selects its GGUF and projector
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - llm_model_store_seed_files == ['fixture.gguf', 'mmproj-fixture.gguf']
+
+    - name: Resolve the projector fixture checksum
+      ansible.builtin.include_tasks: ../../roles/llm_model_store_seed/tasks/resolve_file_checksum.yml
+      vars:
+        llm_model_store_seed_file: mmproj-fixture.gguf
+
+    - name: Assert the projector uses its pinned LFS checksum
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - llm_model_store_seed_file_sha256 == 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'

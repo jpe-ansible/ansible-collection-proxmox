@@ -1,0 +1,42 @@
+---
+- name: Verify the model store inputs before any mount or download
+  hosts: localhost
+  gather_facts: false
+  vars:
+    guest:
+      hostname: fixture
+      node: localhost
+      vmid: 301
+      models_mount_path: /models
+      models_mount_storage: bulk
+      models_mount_size: 120G
+      models_mount_read_only: true
+    model:
+      name: flat
+      hf_repo: example/flat
+      hf_revision: "{{ 'a' * 40 }}"
+      gguf: flat.gguf
+
+  tasks:
+    - name: Refuse incomplete or ambiguous mount and catalog declarations
+      ansible.builtin.include_tasks: refuse_seed.yml
+      loop:
+        - catalog: []
+          reason: Supply a model catalog
+        - catalog: "{{ [model | combine({'gguf': '../outside.gguf'})] }}"
+          reason: relative artifact paths
+        - guest: {models_mount_path: /}
+          reason: non-root absolute mount
+        - guest: {vmid: 0}
+          reason: non-root absolute mount
+        - guest: {models_mount_storage: ""}
+          entry: attach_missing_mounts
+          reason: Refusing to guess
+        - guest: {models_mount_size: 0}
+          entry: attach_missing_mounts
+          reason: Refusing to guess
+        - guest: {models_mount_read_only: null}
+          entry: attach_missing_mounts
+          reason: Refusing to guess
+      loop_control:
+        loop_var: rejected

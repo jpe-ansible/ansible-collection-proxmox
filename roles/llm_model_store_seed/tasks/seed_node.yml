@@ -1,0 +1,146 @@
+---
+- name: Require a usable catalog and distinct guest identities before changing a mount
+  ansible.builtin.assert:
+    that:
+      - llm_model_store_seed_node_name | trim | length > 0
+      - llm_model_catalog_models | default([]) | selectattr('hf_repo', 'defined') | list | length > 0
+      - llm_model_store_seed_targets | map(attribute='hostname') | unique | length == llm_model_store_seed_targets | length
+      - llm_model_store_seed_targets | map(attribute='vmid') | map('int') | unique | length == llm_model_store_seed_targets | length
+    fail_msg: Supply a model catalog and unique guest names and VMIDs.
+
+- name: Check the source and relative artifact paths before changing a store
+  ansible.builtin.assert:
+    that:
+      - item.hf_repo is match('^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)?$')
+      - item.hf_revision | default('') | length > 0
+      - item.gguf is defined or item.hf_revision is match('^[0-9a-f]{40}$')
+      - item.gguf is undefined or item.gguf is match(relative_file)
+      - item.mmproj_file is undefined or item.mmproj_file is match(relative_file)
+    fail_msg: Require a repository, revision and relative artifact paths inside the store.
+  vars:
+    relative_file: '^(?!/)(?!.*(?:^|/)\.{1,2}(?:/|$)).+[^/]$'
+  loop: "{{ llm_model_catalog_models | selectattr('hf_repo', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Check each guest and mount path before reading its configuration
+  ansible.builtin.assert:
+    that:
+      - item.hostname | trim | length > 0
+      - item.vmid | string is match('^[1-9][0-9]{2,8}$')
+      - item.models_mount_path is match('^/[^/,]+')
+      - "',' not in item.models_mount_path"
+      - "'..' not in item.models_mount_path.split('/')"
+      - "'.' not in item.models_mount_path.split('/')"
+    fail_msg: Require a guest name, VMID and non-root absolute mount path.
+  loop: "{{ llm_model_store_seed_targets }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+
+- name: Read the current live models-mount config for every target
+  ansible.builtin.include_tasks: read_mount_config.yml
+
+- name: Attach any declared models mount that is not yet live
+  ansible.builtin.include_tasks: attach_missing_mounts.yml
+  when: llm_model_store_seed_mount_matches | select('equalto', []) | list | length > 0
+
+- name: Re-read the live models-mount config after any attach
+  ansible.builtin.include_tasks: read_mount_config.yml
+  when: llm_model_store_seed_mount_matches | select('equalto', []) | list | length > 0
+
+- name: Remove surplus models-mount entries left by earlier attaches
+  ansible.builtin.include_tasks: remove_duplicate_mounts.yml
+  when: llm_model_store_seed_mount_matches | map('length') | select('gt', 1) | list | length > 0
+
+- name: Require exactly one models-mount mpN entry per container
+  ansible.builtin.assert:
+    that:
+      - item.1 | length == 1
+    fail_msg: >-
+      {{ item.0.hostname }} (vmid {{ item.0.vmid }}) does not have exactly
+      one mpN entry matching its declared models_mount_path
+      ({{ item.0.models_mount_path }}) in its live LXC configuration on
+      {{ llm_model_store_seed_node_name }} — found {{ item.1 | length }}.
+      Refusing to guess which volume to seed.
+    quiet: true
+  loop: "{{ llm_model_store_seed_targets | zip(llm_model_store_seed_mount_matches) | list }}"
+  loop_control:
+    label: "{{ item.0.hostname }}"
+
+- name: Resolve each container's models-mount volid
+  ansible.builtin.set_fact:
+    llm_model_store_seed_volids: >-
+      {{
+        (llm_model_store_seed_volids | default({})) | combine({
+          item.0.hostname: (item.1[0].value | regex_replace(',.*$', ''))
+        })
+      }}
+  loop: "{{ llm_model_store_seed_targets | zip(llm_model_store_seed_mount_matches) | list }}"
+  loop_control:
+    label: "{{ item.0.hostname }}"
+
+- name: Resolve each models-mount volid to its real host filesystem path
+  ansible.builtin.command:
+    argv:
+      - pvesm
+      - path
+      - "{{ llm_model_store_seed_volids[item.hostname] }}"
+  loop: "{{ llm_model_store_seed_targets }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+  register: llm_model_store_seed_paths_raw
+  changed_when: false
+  check_mode: false
+
+- name: Read each resolved models-mount path
+  ansible.builtin.stat:
+    path: "{{ item.stdout | trim }}"
+  loop: "{{ llm_model_store_seed_paths_raw.results }}"
+  loop_control:
+    label: "{{ item.item.hostname }}"
+  register: llm_model_store_seed_path_stats
+
+- name: Require every resolved models-mount path to be an existing directory
+  ansible.builtin.assert:
+    that:
+      - item.item.stdout | trim is match('^/[^/]')
+      - "'..' not in (item.item.stdout | trim).split('/')"
+      - "'.' not in (item.item.stdout | trim).split('/')"
+      - item.stat.exists | default(false)
+      - item.stat.isdir | default(false)
+      - not (item.stat.islnk | default(false))
+    fail_msg: >-
+      {{ item.item.item.hostname }}'s resolved models-mount path
+      ({{ item.item.stdout | trim }}) is not a real directory on
+      {{ llm_model_store_seed_node_name }}. Refusing to seed GGUFs under an
+      unverified path.
+    quiet: true
+  loop: "{{ llm_model_store_seed_path_stats.results }}"
+  loop_control:
+    label: "{{ item.item.item.hostname }}"
+
+- name: Remove undeclared GGUF files from each store with its own model list
+  ansible.builtin.include_tasks: remove_undeclared_models.yml
+  loop: >-
+    {{ llm_model_store_seed_paths_raw.results
+       | selectattr('item.hostname', 'in', llm_model_store_seed_models_by_hostname) | list }}
+  loop_control:
+    loop_var: llm_model_store_seed_store
+    label: "{{ llm_model_store_seed_store.item.hostname }}"
+
+- name: Seed every declared model file onto each resolved models-mount path
+  ansible.builtin.include_tasks: seed_model.yml
+  vars:
+    llm_model_store_seed_target_hostname: "{{ llm_model_store_seed_pair.0.item.hostname }}"
+    llm_model_store_seed_target_path: "{{ llm_model_store_seed_pair.0.stdout | trim }}"
+    llm_model_store_seed_model: "{{ llm_model_store_seed_pair.1 }}"
+  loop: >-
+    {{ llm_model_store_seed_paths_raw.results
+       | product(llm_model_catalog_models | selectattr('hf_repo', 'defined') | list)
+       | list }}
+  loop_control:
+    loop_var: llm_model_store_seed_pair
+    label: "{{ llm_model_store_seed_pair.0.item.hostname }}/{{ llm_model_store_seed_pair.1.name }}"
+  when: >-
+    llm_model_store_seed_pair.0.item.hostname not in llm_model_store_seed_models_by_hostname
+    or llm_model_store_seed_pair.1.name in llm_model_store_seed_models_by_hostname[llm_model_store_seed_pair.0.item.hostname]

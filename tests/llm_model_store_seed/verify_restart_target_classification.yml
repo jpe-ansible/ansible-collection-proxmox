@@ -1,0 +1,29 @@
+---
+- name: Verify the restart-target running-vs-stopped classification
+  hosts: localhost
+  become: false
+  gather_facts: false
+
+  vars:
+    llm_model_store_seed_restart_status:
+      results:
+        - item: 302
+          stdout: '{"status": "running", "vmid": 302}'
+        - item: 303
+          stdout: '{"status": "stopped", "vmid": 303}'
+
+  tasks:
+    - name: Run the running-vs-stopped classification
+      ansible.builtin.include_tasks: ../../roles/llm_model_store_seed/handlers/classify_restart_targets.yml
+
+    - name: Assert the running container is rebooted and the stopped one is started
+      ansible.builtin.assert:
+        that:
+          - (llm_model_store_seed_restart_running | default([])) == [302]
+          - (llm_model_store_seed_restart_stopped | default([])) == [303]
+        fail_msg: >-
+          Expected 302 (status=running) routed to reboot and 303
+          (status=stopped) routed to start. Got
+          running={{ llm_model_store_seed_restart_running | default([]) }}
+          stopped={{ llm_model_store_seed_restart_stopped | default([]) }}.
+        quiet: true

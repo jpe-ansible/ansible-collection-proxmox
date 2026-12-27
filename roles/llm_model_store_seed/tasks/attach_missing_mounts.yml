@@ -1,0 +1,138 @@
+---
+- name: Reset the missing-target accumulator
+  ansible.builtin.set_fact:
+    llm_model_store_seed_missing: []
+
+- name: Identify targets whose declared models mount is not yet live
+  ansible.builtin.set_fact:
+    llm_model_store_seed_missing: >-
+      {{
+        llm_model_store_seed_missing
+        + ([item.0] if item.1 == [] else [])
+      }}
+  loop: "{{ llm_model_store_seed_targets | zip(llm_model_store_seed_mount_matches) | list }}"
+  loop_control:
+    label: "{{ item.0.hostname }}"
+
+- name: Require an allocation spec for every target missing its mount
+  ansible.builtin.assert:
+    that:
+      - item.models_mount_storage | default('') is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+      - item.models_mount_storage is not none
+      - item.models_mount_size | default('') | string is match('^[1-9][0-9]*G?$')
+      - item.models_mount_read_only is boolean
+    fail_msg: >-
+      {{ item.hostname }} declares models_mount_path
+      ({{ item.models_mount_path }}) with no live mpN backing it, but the
+      published inventory has no models_mount_storage/models_mount_size to
+      create one from. Refusing to guess a storage pool or size.
+    quiet: true
+  loop: "{{ llm_model_store_seed_missing }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+
+- name: Reset the used-mpN-index accumulator
+  ansible.builtin.set_fact:
+    llm_model_store_seed_used_mp_idxs: {}
+
+- name: Record each target's currently-used mpN indices
+  ansible.builtin.set_fact:
+    llm_model_store_seed_used_mp_idxs: >-
+      {{
+        llm_model_store_seed_used_mp_idxs | combine({
+          item.hostname: (
+            ((llm_model_store_seed_configs.results
+              | selectattr('item.hostname', 'equalto', item.hostname) | first
+            ).stdout | from_json) | dict2items
+            | selectattr('key', 'match', '^mp[0-9]+$')
+            | map(attribute='key') | map('regex_replace', '^mp', '') | map('int') | list
+          )
+        })
+      }}
+  loop: "{{ llm_model_store_seed_missing }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+
+- name: Reset the next-free-mpN-index accumulator
+  ansible.builtin.set_fact:
+    llm_model_store_seed_next_mp_idx: {}
+
+- name: Find the next free mpN index per target missing its mount
+  ansible.builtin.set_fact:
+    llm_model_store_seed_next_mp_idx: >-
+      {{
+        llm_model_store_seed_next_mp_idx | combine({
+          item.hostname: ((llm_model_store_seed_used_mp_idxs[item.hostname] + [-1]) | max + 1)
+        })
+      }}
+  loop: "{{ llm_model_store_seed_missing }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+
+- name: Attach each missing models mount (pct set)
+  ansible.builtin.include_role:
+    name: jacobpevans.proxmox.protected_pct_set
+    apply:
+      tags:
+        - llm_model_store_seed
+      notify: Restart changed llm model-store containers
+  tags:
+    - llm_model_store_seed
+  vars:
+    protected_pct_set_vmid: "{{ item.vmid }}"
+    protected_pct_set_option: "--mp{{ llm_model_store_seed_next_mp_idx[item.hostname] }}"
+    protected_pct_set_value: >-
+      {{ item.models_mount_storage }}:{{ item.models_mount_size | regex_replace('G$', '') }},mp={{
+      item.models_mount_path }}{{ ',ro=1' if item.models_mount_read_only else '' }}
+  loop: "{{ llm_model_store_seed_missing }}"
+  loop_control:
+    label: >-
+      {{ item.hostname }} mp{{ llm_model_store_seed_next_mp_idx[item.hostname] }}:
+      {{ item.models_mount_storage }}:{{ item.models_mount_size }} -> {{ item.models_mount_path }}
+
+- name: Read each attached target's pending-vs-applied config
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - get
+      - "/nodes/{{ llm_model_store_seed_node_name }}/lxc/{{ item.vmid }}/pending"
+      - --output-format
+      - json
+  loop: "{{ llm_model_store_seed_missing }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+  register: llm_model_store_seed_pending_after_attach
+  changed_when: false
+  check_mode: false
+
+- name: Decide which attached mounts still need a restart
+  ansible.builtin.include_tasks: check_mount_hotplug.yml
+
+- name: Record which containers still need a restart, for the handler
+  ansible.builtin.set_fact:
+    llm_model_store_seed_changed: >-
+      {{ llm_model_store_seed_still_pending | map(attribute='vmid') | list }}
+
+- name: Apply the mount-attach restart immediately
+  ansible.builtin.meta: flush_handlers
+
+- name: Log the mount-attach restart for each container whose mount was pending
+  ansible.builtin.debug:
+    msg: >-
+      {{ item.hostname }} (vmid {{ item.vmid }}): attached
+      {{ item.models_mount_storage }}:{{ item.models_mount_size }} at
+      {{ item.models_mount_path }}; it did not hotplug (still pending), so
+      the container was restarted to apply it.
+  loop: "{{ llm_model_store_seed_still_pending }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+
+- name: Log the mount-attach hotplug for each container needing no restart
+  ansible.builtin.debug:
+    msg: >-
+      {{ item.hostname }} (vmid {{ item.vmid }}): attached
+      {{ item.models_mount_storage }}:{{ item.models_mount_size }} at
+      {{ item.models_mount_path }} and it hotplugged live; no restart needed.
+  loop: "{{ llm_model_store_seed_hotplugged }}"
+  loop_control:
+    label: "{{ item.hostname }}"

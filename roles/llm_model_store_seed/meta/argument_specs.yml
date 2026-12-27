@@ -1,0 +1,34 @@
+---
+argument_specs:
+  main:
+    short_description: Attach model stores and seed pinned model files
+    description: Attach model stores and seed pinned model files.
+    options:
+      containers_from_tofu:
+        description: Container records keyed by guest with node, hostname, VMID and mount declaration.
+        type: dict
+        default: {}
+      proxmox_node_name:
+        description: Node that owns the containers. Defaults to the inventory name.
+        type: str
+      llm_model_catalog_models:
+        description: Caller catalog with name, hf_repo, hf_revision and optional gguf and mmproj_file.
+        type: list
+        elements: dict
+      llm_model_store_seed_timeout:
+        description: Download timeout in seconds.
+        type: int
+        default: 3600
+      llm_model_store_seed_exclude_hostnames:
+        description: Skip these guests entirely.
+        type: list
+        elements: str
+        default: []
+      llm_model_store_seed_models_by_hostname:
+        description: Per-guest lists of GGUF model names to retain and seed.
+        type: dict
+        default: {}
+      llm_model_store_seed_file_mode:
+        description: Mode for each downloaded file.
+        type: str
+        default: "0644"
