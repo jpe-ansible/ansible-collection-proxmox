@@ -15,6 +15,7 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [guest_power](roles/guest_power/README.md) | Control power for one guest or a selected node |
 | [pve_bulk_data_compare](roles/pve_bulk_data_compare/README.md) | Compare frozen ZFS datasets and restore readonly properties |
 | [pve_guest_evacuation](roles/pve_guest_evacuation/README.md) | Archive a stopped guest and verify the backup |
+| [pve_guest_evacuation_restore](roles/pve_guest_evacuation_restore/README.md) | Restore one verified guest archive to explicit storage |
 | [upgrade](roles/upgrade/README.md) | Upgrades one node: gates, snapshot, packages, restart, after checks |
 
 ## Install

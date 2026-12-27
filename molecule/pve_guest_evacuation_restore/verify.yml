@@ -1,0 +1,63 @@
+---
+- name: Verify the restore-only role remains inert and fail-closed
+  hosts: all
+  become: false
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Assert the inert role created no staging evidence directory
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/fixture-evidence"
+      register: pve_guest_evacuation_restore_evidence_dir
+
+    - name: Assert the inert contract
+      ansible.builtin.assert:
+        that:
+          - not pve_guest_evacuation_restore_evidence_dir.stat.exists
+        fail_msg: "The inert restore-only role created state."
+
+    - name: Exercise the incomplete enabled-input gate
+      block:
+        - name: Run the incomplete restore-only contract
+          ansible.builtin.include_role:
+            name: pve_guest_evacuation_restore
+            tasks_from: preflight_contract.yml
+          vars:
+            pve_guest_evacuation_restore_enabled: true
+            pve_guest_evacuation_restore_source_node: fixture-source
+            pve_guest_evacuation_restore_target_node: fixture-target
+            pve_guest_evacuation_restore_staging_host: fixture-staging
+            pve_guest_evacuation_restore_archive_run_id: archive-1
+            pve_guest_evacuation_restore_run_id: restore-1
+            pve_guest_evacuation_restore_expected_vmid: '101'
+            pve_guest_evacuation_restore_expected_guest_type: qemu
+      rescue:
+        - name: Record that incomplete restore input failed
+          ansible.builtin.set_fact:
+            pve_guest_evacuation_restore_input_failed: true
+
+    - name: Assert incomplete restore inputs fail closed
+      ansible.builtin.assert:
+        that:
+          - pve_guest_evacuation_restore_input_failed | default(false)
+
+    # The node variables have no defaults, so an unset value must be an error
+    # rather than a restore onto whichever node a default named.
+    - name: Exercise the unset node-variable gate
+      block:
+        - name: Run the restore contract with no node variables
+          ansible.builtin.include_role:
+            name: pve_guest_evacuation_restore
+            tasks_from: preflight_contract.yml
+          vars:
+            pve_guest_evacuation_restore_enabled: true
+      rescue:
+        - name: Record that unset node variables failed
+          ansible.builtin.set_fact:
+            pve_guest_evacuation_restore_unset_nodes_failed: true
+
+    - name: Assert unset node variables fail closed
+      ansible.builtin.assert:
+        that:
+          - pve_guest_evacuation_restore_unset_nodes_failed | default(false)

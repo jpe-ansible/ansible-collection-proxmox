@@ -1,0 +1,41 @@
+---
+# Restore-only, one verified archive onto a standalone target node. This
+# role is deliberately inert unless all archive identity inputs are supplied.
+#
+# The source, target and staging hosts have NO defaults on purpose: every
+# caller must name them, so an unset value fails closed instead of silently
+# restoring against whichever node a default happened to name.
+pve_guest_evacuation_restore_enabled: false
+pve_guest_evacuation_restore_evidence_dir: ""
+
+# The target's Proxmox NODE name. The *_node vars above are inventory keys
+# (they are hostvars lookups and evidence identifiers); a /nodes/<x>/ API path
+# and a storage.cfg `nodes` list are node names. Resolve one from the other so
+# the two can differ.
+pve_guest_evacuation_restore_target_pve_node: >-
+  {{ hostvars[pve_guest_evacuation_restore_target_node].proxmox_node_name
+     | default(pve_guest_evacuation_restore_target_node)
+     if pve_guest_evacuation_restore_target_node is defined else '' }}
+
+# Both evidence records live only on the staging host's root-only evidence path.
+# The archive path is derived from the original archive run id and VMID so a
+# restore cannot silently select an arbitrary archive record.
+pve_guest_evacuation_restore_archive_run_id: ""
+pve_guest_evacuation_restore_run_id: ""
+pve_guest_evacuation_restore_expected_vmid: null
+pve_guest_evacuation_restore_expected_guest_type: ""
+pve_guest_evacuation_restore_expected_config_digest: ""
+pve_guest_evacuation_restore_expected_archive_sha256: ""
+pve_guest_evacuation_restore_archive_evidence_path: >-
+  {{ pve_guest_evacuation_restore_evidence_dir }}/{{ pve_guest_evacuation_restore_archive_run_id }}-{{ pve_guest_evacuation_restore_expected_vmid }}.json
+pve_guest_evacuation_restore_result_evidence_path: >-
+  {{ pve_guest_evacuation_restore_evidence_dir }}/restore-{{ pve_guest_evacuation_restore_run_id }}-{{ pve_guest_evacuation_restore_expected_vmid }}.json
+
+# Restoration never uses the backup-only staging storage as its destination.
+# This identifier must already exist and be active on the standalone target.
+pve_guest_evacuation_restore_target_storage: ""
+
+# VZDump can recreate an LXC mpN volume as an empty skeleton.  The default
+# therefore remains a refusal.  The manifested-copy workflow opts in only
+# when its separate, stopped-source transfer will prove every mpN payload.
+pve_guest_evacuation_restore_lxc_mountpoint_strategy: refuse

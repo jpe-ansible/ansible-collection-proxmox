@@ -31,3 +31,6 @@
 
 - name: Verify pve_guest_evacuation contracts
   ansible.builtin.import_playbook: pve_guest_evacuation.yml
+
+- name: Verify pve_guest_evacuation_restore contracts
+  ansible.builtin.import_playbook: pve_guest_evacuation_restore.yml
