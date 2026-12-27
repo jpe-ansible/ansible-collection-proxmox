@@ -1,0 +1,26 @@
+---
+argument_specs:
+  main:
+    short_description: Manage root SSH trust between cluster peers
+    description: Seed peer keys, repair shared authorization and verify the served certificate and peer connections.
+    options:
+      cluster_ssh_trust_enabled:
+        description: Manage peer trust.
+        type: bool
+        default: true
+      cluster_ssh_trust_peers:
+        description: Peer names, defaulting to the pve_cluster_members inventory group.
+        type: list
+        elements: str
+      cluster_ssh_trust_unreachable_peers:
+        description: Peers lost during this play, excluded from address checks.
+        type: list
+        elements: str
+      cluster_ssh_trust_peer_ips:
+        description: Management addresses, derived from reachable inventory peers.
+        type: list
+        elements: str
+      cluster_ssh_trust_scan_targets:
+        description: Unique peer names and addresses to scan.
+        type: list
+        elements: str

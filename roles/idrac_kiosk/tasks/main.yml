@@ -1,0 +1,227 @@
+---
+- name: Require a kiosk URL and consoles for the generated page
+  ansible.builtin.assert:
+    that:
+      - idrac_kiosk_url | trim | length > 0
+      - idrac_kiosk_url != 'file://' ~ idrac_kiosk_data_dir ~ '/index.html' or idrac_kiosk_consoles | length > 0
+    fail_msg: Supply idrac_kiosk_consoles for the generated page or set idrac_kiosk_url.
+  when: idrac_kiosk_enabled | bool
+  tags: [idrac_kiosk]
+
+- name: Require a label and URL for each console
+  ansible.builtin.assert:
+    that:
+      - item.label | trim | length > 0
+      - item.url | trim | length > 0
+    quiet: true
+  loop: "{{ idrac_kiosk_consoles }}"
+  loop_control:
+    label: "{{ item.label }}"
+  when: idrac_kiosk_enabled | bool
+  tags: [idrac_kiosk]
+
+- name: Detect whether the non-free-firmware apt component is enabled
+  ansible.builtin.command:
+    cmd: apt-cache policy firmware-amd-graphics
+  register: idrac_kiosk_amd_fw_policy
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: idrac_kiosk_enabled | bool
+  tags:
+    - idrac_kiosk
+
+- name: Warn when firmware-amd-graphics is not available
+  ansible.builtin.debug:
+    msg: >-
+      firmware-amd-graphics is unavailable. Check the non-free-firmware apt component
+      if the graphics device requires it. The role leaves package sources unchanged.
+  when:
+    - idrac_kiosk_enabled | bool
+    - "'Candidate: (none)' in (idrac_kiosk_amd_fw_policy.stdout | default(''))
+      or idrac_kiosk_amd_fw_policy.rc | default(1) != 0"
+  tags:
+    - idrac_kiosk
+
+- name: Install kiosk packages
+  ansible.builtin.apt:
+    name:
+      - cage # minimal Wayland kiosk compositor (single app)
+      - chromium # Debian browser package name
+      - seatd # seat management for the non-logind session
+      - libgl1-mesa-dri # Mesa DRI drivers (OpenGL on the AMD iGPU)
+      - mesa-vulkan-drivers # Vulkan drivers for the AMD iGPU
+      - fonts-dejavu-core # baseline fonts so the noVNC UI renders
+      - fonts-noto-color-emoji # colour emoji (country flags on dashboards)
+    state: present
+    update_cache: true
+  when: idrac_kiosk_enabled | bool
+  tags:
+    - idrac_kiosk
+
+- name: Detect pve-firmware, which supersedes firmware-amd-graphics
+  ansible.builtin.command: dpkg-query -W -f='${Status}' pve-firmware
+  register: idrac_kiosk_pve_firmware
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: idrac_kiosk_enabled | bool
+  tags:
+    - idrac_kiosk
+
+# Installing conflicting distribution firmware can remove the hypervisor packages.
+- name: Install AMD GPU firmware
+  ansible.builtin.apt:
+    name: firmware-amd-graphics
+    state: present
+    update_cache: true
+  when:
+    - idrac_kiosk_enabled | bool
+    - "'Candidate: (none)' not in (idrac_kiosk_amd_fw_policy.stdout | default(''))"
+    - idrac_kiosk_amd_fw_policy.rc | default(1) == 0
+    - "'install ok installed' not in (idrac_kiosk_pve_firmware.stdout | default(''))"
+  tags:
+    - idrac_kiosk
+
+- name: Enable and start seatd
+  ansible.builtin.systemd_service:
+    name: seatd
+    enabled: true
+    state: started
+  when:
+    - idrac_kiosk_enabled | bool
+    - ansible_facts.service_mgr | default(ansible_service_mgr) == 'systemd'
+  tags:
+    - idrac_kiosk
+
+- name: Discover supplementary groups present on the host
+  ansible.builtin.getent:
+    database: group
+  when: idrac_kiosk_enabled | bool
+  tags:
+    - idrac_kiosk
+
+- name: Create the kiosk user
+  ansible.builtin.user:
+    name: "{{ idrac_kiosk_user }}"
+    state: present
+    system: true
+    create_home: true
+    home: "/home/{{ idrac_kiosk_user }}"
+    shell: /usr/sbin/nologin
+    groups: "{{ ['video', 'render', 'input', 'seat']
+      | select('in', ansible_facts.getent_group | default({}))
+      | list }}"
+    append: true
+  when: idrac_kiosk_enabled | bool
+  tags:
+    - idrac_kiosk
+
+- name: Create the logind drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/logind.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: idrac_kiosk_enabled | bool
+  tags:
+    - idrac_kiosk
+
+- name: Ignore the power key while the kiosk owns the console
+  ansible.builtin.copy:
+    dest: /etc/systemd/logind.conf.d/10-idrac-kiosk-power-key.conf
+    content: |
+      # Managed by Ansible (idrac_kiosk role). Do not edit on the host.
+      [Login]
+      HandlePowerKey=ignore
+      HandlePowerKeyLongPress=ignore
+    owner: root
+    group: root
+    mode: "0644"
+  when: idrac_kiosk_enabled | bool
+  notify: Reload logind
+  tags:
+    - idrac_kiosk
+
+- name: Create the kiosk data directory
+  ansible.builtin.file:
+    path: "{{ idrac_kiosk_data_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: idrac_kiosk_enabled | bool
+  tags:
+    - idrac_kiosk
+
+- name: Deploy the kiosk landing page
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: "{{ idrac_kiosk_data_dir }}/index.html"
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - idrac_kiosk_enabled | bool
+    - idrac_kiosk_consoles | length > 0
+  notify: Restart idrac-kiosk
+  tags:
+    - idrac_kiosk
+
+- name: Deploy the kiosk systemd service
+  ansible.builtin.template:
+    src: idrac-kiosk.service.j2
+    dest: /etc/systemd/system/idrac-kiosk.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: idrac_kiosk_enabled | bool
+  notify: Restart idrac-kiosk
+  tags:
+    - idrac_kiosk
+
+- name: Enable and start the kiosk service
+  ansible.builtin.systemd_service:
+    name: idrac-kiosk
+    enabled: true
+    state: started
+    daemon_reload: true
+  when:
+    - idrac_kiosk_enabled | bool
+    - ansible_facts.service_mgr | default(ansible_service_mgr) == 'systemd'
+    - >-
+      ansible_facts.virtualization_type | default(ansible_virtualization_type) == 'NA'
+      or ansible_facts.virtualization_role | default(ansible_virtualization_role) == 'host'
+  tags:
+    - idrac_kiosk
+
+# Disabling the kiosk also disarms an existing unit and restores normal power-key handling.
+- name: Ensure the kiosk service is stopped and disabled where the role is off
+  ansible.builtin.systemd_service:
+    name: idrac-kiosk
+    enabled: false
+    state: stopped
+  failed_when: false
+  when:
+    - not (idrac_kiosk_enabled | bool)
+    - ansible_facts.service_mgr | default(ansible_service_mgr) == 'systemd'
+    - >-
+      ansible_facts.virtualization_type | default(ansible_virtualization_type) == 'NA'
+      or ansible_facts.virtualization_role | default(ansible_virtualization_role) == 'host'
+  tags:
+    - idrac_kiosk
+
+- name: Restore the default power-key action where the role is off
+  ansible.builtin.file:
+    path: /etc/systemd/logind.conf.d/10-idrac-kiosk-power-key.conf
+    state: absent
+  notify: Reload logind
+  when:
+    - not (idrac_kiosk_enabled | bool)
+    - ansible_facts.service_mgr | default(ansible_service_mgr) == 'systemd'
+    - >-
+      ansible_facts.virtualization_type | default(ansible_virtualization_type) == 'NA'
+      or ansible_facts.virtualization_role | default(ansible_virtualization_role) == 'host'
+  tags:
+    - idrac_kiosk

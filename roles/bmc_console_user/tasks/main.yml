@@ -1,0 +1,35 @@
+---
+- name: Assert BMC console user inputs
+  ansible.builtin.assert:
+    that:
+      - bmc_console_user_bao_addr | trim | length > 0
+      - bmc_console_user_bao_token | trim | length > 0
+      - bmc_console_user_kv_mount | trim | length > 0
+      - bmc_console_user_admin_username | trim | length > 0
+      - bmc_console_user_admin_password | length > 0
+      - bmc_console_user_admin_username | regex_search('[\\r\\n]') is none
+      - bmc_console_user_admin_password | regex_search('[\\r\\n]') is none
+    fail_msg: BMC console user provisioning needs operator OpenBao and iDRAC credentials.
+    quiet: true
+  no_log: true
+  when: bmc_console_user_targets | selectattr('enabled', 'equalto', true) | list | length > 0
+
+- name: Require a record, preferred slot and field names for each enabled target
+  ansible.builtin.assert:
+    that:
+      - item.name | default('', true) | trim | length > 0
+      - item.path | default('', true) | trim | length > 0
+      - item.user_index | default(0) | int in range(1, 17)
+      - item.fields.host | default('', true) | trim | length > 0
+      - item.fields.user | default('', true) | trim | length > 0
+      - item.fields.password | default('', true) | trim | length > 0
+    quiet: true
+  loop: "{{ bmc_console_user_targets | selectattr('enabled', 'equalto', true) | list }}"
+  no_log: true
+
+- name: Reconcile each enabled console user
+  ansible.builtin.include_tasks: target.yml
+  loop: "{{ bmc_console_user_targets | selectattr('enabled', 'equalto', true) | list }}"
+  loop_control:
+    loop_var: bmc_console_user_target
+    label: "{{ bmc_console_user_target.name }}"

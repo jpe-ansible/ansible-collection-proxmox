@@ -1,0 +1,9 @@
+---
+pve_api_tokens_consumers: []
+pve_api_tokens_role: PVEAuditor
+pve_api_tokens_realm: pve
+pve_api_tokens_token_name: ro
+pve_api_tokens_config_host: ""
+pve_api_tokens_bao_addr: ""
+pve_api_tokens_bao_token: ""
+pve_api_tokens_kv_mount: secret

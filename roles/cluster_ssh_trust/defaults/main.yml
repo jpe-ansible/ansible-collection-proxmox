@@ -1,0 +1,24 @@
+---
+cluster_ssh_trust_enabled: true
+cluster_ssh_trust_peers: "{{ groups['pve_cluster_members'] | default([]) }}"
+
+# Hosts excluded by --limit never appear in ansible_play_hosts_all.
+cluster_ssh_trust_unreachable_peers: >-
+  {{
+    cluster_ssh_trust_peers
+    | intersect(ansible_play_hosts_all | default([])
+        | difference(ansible_play_hosts | default([])))
+  }}
+
+cluster_ssh_trust_peer_ips: >-
+  {{
+    cluster_ssh_trust_peers
+    | difference(cluster_ssh_trust_unreachable_peers)
+    | select('in', hostvars.keys() | list)
+    | map('extract', hostvars)
+    | map(attribute='ansible_host', default='')
+    | select
+    | list
+  }}
+
+cluster_ssh_trust_scan_targets: "{{ (cluster_ssh_trust_peers + cluster_ssh_trust_peer_ips) | unique }}"

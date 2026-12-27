@@ -1,0 +1,14 @@
+---
+bmc_console_user_targets: []
+bmc_console_user_admin_username: "{{ idrac_admin_username | default('') }}"
+bmc_console_user_admin_password: "{{ idrac_admin_password | default('') }}"
+bmc_console_user_racadm_auth_responses:
+  '(?i)(user\s*name|username)\s*:\s*$': "{{ bmc_console_user_admin_username }}"
+  '(?i)password\s*:\s*$': "{{ bmc_console_user_admin_password }}"
+bmc_console_user_bao_addr: ""
+bmc_console_user_bao_token: ""
+bmc_console_user_kv_mount: secret
+bmc_console_user_reset_password: false
+bmc_console_user_privilege_mask: "0x00000021"
+bmc_console_user_ipmi_privilege: 15
+bmc_console_user_sol_enabled: 0

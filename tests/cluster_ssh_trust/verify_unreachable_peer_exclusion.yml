@@ -1,0 +1,56 @@
+---
+- name: Verify empty peer refusal and prepare local peer fixtures
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Exercise the empty peer guard before any SSH changes
+      block:
+        - name: Run with no peers
+          ansible.builtin.include_role:
+            name: cluster_ssh_trust
+          vars:
+            ansible_facts: {virtualization_type: kvm}
+            cluster_ssh_trust_peers: []
+
+        - name: Reject a missing peer check
+          ansible.builtin.fail:
+            msg: The role accepted an empty peer list.
+      rescue:
+        - name: Verify the peer guard failed
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Require peer names and scan targets before managing trust'
+
+    - name: Add local inventory peers
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        groups: [trust_fixture, pve_cluster_members]
+        ansible_host: "{{ item.ip }}"
+        ansible_connection: local
+      loop:
+        - {name: first, ip: 192.0.2.11}
+        - {name: second, ip: 192.0.2.12}
+        - {name: third, ip: 192.0.2.13}
+
+- name: Verify unreachable peer exclusion
+  hosts: trust_fixture
+  gather_facts: false
+  vars_files:
+    - ../../roles/cluster_ssh_trust/defaults/main.yml
+  tasks:
+    - name: Verify all management addresses before a peer leaves
+      ansible.builtin.assert:
+        that:
+          - cluster_ssh_trust_unreachable_peers == []
+          - cluster_ssh_trust_peer_ips | sort == ['192.0.2.11', '192.0.2.12', '192.0.2.13']
+
+    - name: Drop a peer from the active play
+      ansible.builtin.meta: end_host
+      when: inventory_hostname == 'second'
+
+    - name: Exclude only the departed peer from the address check
+      ansible.builtin.assert:
+        that:
+          - cluster_ssh_trust_unreachable_peers == ['second']
+          - cluster_ssh_trust_peer_ips | sort == ['192.0.2.11', '192.0.2.13']
+          - cluster_ssh_trust_scan_targets | sort == ['192.0.2.11', '192.0.2.13', 'first', 'second', 'third']

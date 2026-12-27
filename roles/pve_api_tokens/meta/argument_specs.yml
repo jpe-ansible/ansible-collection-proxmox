@@ -1,0 +1,56 @@
+---
+argument_specs:
+  main:
+    short_description: Reconcile scoped API tokens and publish credentials
+    description: Manage each consumer on a single cluster writer and merge the token and optional CA into a caller-selected KV v2 record.
+    options:
+      pve_api_tokens_consumers:
+        description: Consumer identities and publication records. Supply at least one on the writer.
+        type: list
+        elements: dict
+        default: []
+        options:
+          app:
+            description: Dedicated user name without the realm.
+            type: str
+            required: true
+          path:
+            description: KV v2 record path relative to the mount.
+            type: str
+            required: true
+          field_prefix:
+            description: Prefix for the token ID and secret fields.
+            type: str
+            required: true
+          certificate_field:
+            description: Optional field for the public cluster CA.
+            type: str
+      pve_api_tokens_config_host:
+        description: Inventory name of the single cluster writer.
+        type: str
+        default: ""
+      pve_api_tokens_bao_addr:
+        description: OpenBao URL used by the controller.
+        type: str
+        default: ""
+      pve_api_tokens_bao_token:
+        description: Controller token with read, create and update access to the selected records.
+        type: str
+        no_log: true
+        default: ""
+      pve_api_tokens_kv_mount:
+        description: KV v2 mount.
+        type: str
+        default: secret
+      pve_api_tokens_role:
+        description: Role granted at the cluster root.
+        type: str
+        default: PVEAuditor
+      pve_api_tokens_realm:
+        description: Realm for the dedicated users.
+        type: str
+        default: pve
+      pve_api_tokens_token_name:
+        description: Token name under each user.
+        type: str
+        default: ro
