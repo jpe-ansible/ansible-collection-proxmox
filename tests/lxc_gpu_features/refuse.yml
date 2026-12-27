@@ -1,0 +1,15 @@
+---
+- name: Verify the GPU admission refusal
+  block:
+    - name: Run the access policy
+      ansible.builtin.include_role:
+        name: lxc_gpu_features
+        tasks_from: assert_gpu_policy
+
+    - name: Reject an unexpected success
+      ansible.builtin.fail:
+        msg: Invalid GPU catalog accepted
+  rescue:
+    - name: Require the specific policy failure
+      ansible.builtin.assert:
+        that: test_expected in ansible_failed_result.msg

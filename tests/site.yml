@@ -25,3 +25,6 @@
 
 - name: Verify Docker inventory separation
   ansible.builtin.import_playbook: docker_lxc_features.yml
+
+- name: Verify container GPU admission
+  ansible.builtin.import_playbook: lxc_gpu_features/verify.yml
