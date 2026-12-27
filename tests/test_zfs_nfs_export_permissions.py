@@ -88,12 +88,12 @@ class ExportPermissions(TestCase):
         permissions = {"owner": "nobody", "group": "nogroup", "mode": "0750"}
         directory = {"exists": True, "isdir": True, "islnk": False}
 
-        def accepted(access=permissions, path="/data", mounted="yes", stat=directory):
+        def accepted(access=None, path="/data", mounted="yes", stat=None):
             return all(check(
-                zfs_dataset={"value": {"nfs_export_permissions": access}},
+                zfs_dataset={"value": {"nfs_export_permissions": permissions if access is None else access}},
                 zfs_pools_nfs_mountpoint={"stdout": path},
                 zfs_pools_nfs_mounted={"stdout": mounted},
-                zfs_pools_nfs_mountpoint_stat={"stat": stat},
+                zfs_pools_nfs_mountpoint_stat={"stat": stat or directory},
             ) for check in checks)
 
         self.assertTrue(accepted())
