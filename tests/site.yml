@@ -43,3 +43,6 @@
 
 - name: Verify repository template selection
   ansible.builtin.import_playbook: pve_repositories.yml
+
+- name: Verify guarded upgrades and drain choices
+  ansible.builtin.import_playbook: pve_upgrade.yml

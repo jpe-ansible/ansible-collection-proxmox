@@ -1,0 +1,139 @@
+---
+# pve_upgrade role tasks — bring a Proxmox VE node to the latest point release on
+# its channel (apt full-upgrade), reboot for the new kernel, and verify the
+# version. Assumes working apt repos for the channel (see defaults).
+#
+# The reboot is the dangerous part. A node holding HA-managed guests that simply
+# reboots does not migrate them — the CRM sees the node vanish and recovers them
+# only after its fence timeout, so the guests are hard-stopped rather than moved.
+# PVE's native answer is maintenance mode, which asks the CRM to move every HA
+# service off the node first and remembers where they came from:
+#
+#   ha-manager crm-command node-maintenance enable  <node>
+#   ha-manager crm-command node-maintenance disable <node>
+#
+# The drain is wrapped so the `disable` runs even when the upgrade fails. Leaving
+# a node in maintenance mode is worse than not draining it at all: it stays
+# ineligible for HA placement indefinitely, silently shrinking the cluster.
+
+- name: Refuse a node this role cannot upgrade
+  ansible.builtin.import_tasks: refuse_gpu.yml
+
+- name: Check local HA status and wait for backups
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Plan and prepare vendor-safe HA VM moves
+  ansible.builtin.include_tasks: cross_vendor_drain.yml
+  when: pve_upgrade_ha_hosted | bool
+  tags:
+    - pve_upgrade
+
+- name: Drain HA guests to peer nodes before rebooting
+  ansible.builtin.command:
+    cmd: "ha-manager crm-command node-maintenance enable {{ pve_upgrade_node_name }}"
+  when: pve_upgrade_ha_hosted | bool
+  changed_when: true
+  tags:
+    - pve_upgrade
+
+- name: Wait for maintenance mode before restarting cold VMs
+  ansible.builtin.command: ha-manager status
+  register: pve_upgrade_maintenance_status
+  until: pve_upgrade_maintenance_status.stdout is search('(?m)^lrm ' ~ (pve_upgrade_node_name | regex_escape) ~ ' \\(maintenance mode')
+  retries: "{{ pve_upgrade_ha_drain_retries | int }}"
+  delay: "{{ pve_upgrade_ha_drain_delay | int }}"
+  changed_when: false
+  check_mode: false
+  when:
+    - pve_upgrade_ha_hosted | bool
+    - not ansible_check_mode
+    - pve_upgrade_vm_drain_plan | selectattr('cross_vendor') | selectattr('target', 'equalto', '') | list | length > 0
+  tags:
+    - pve_upgrade
+
+- name: Allow HA to restart stopped VMs after the node enters maintenance
+  ansible.builtin.command:
+    argv: [ha-manager, set, "{{ item.sid }}", --state, started]
+  loop: "{{ pve_upgrade_vm_drain_plan | default([]) }}"
+  loop_control:
+    label: "{{ item.sid }}"
+  when:
+    - pve_upgrade_ha_hosted | bool
+    - item.cross_vendor
+    - item.target | length == 0
+    - not ansible_check_mode
+  changed_when: true
+  tags:
+    - pve_upgrade
+
+# The enable above only requests the drain; the CRM moves services on its own
+# schedule. Rebooting before it finishes defeats the entire point, so wait until
+# no service line names this node.
+- name: Wait for the last HA guest to leave this node
+  ansible.builtin.command:
+    cmd: ha-manager status
+  register: pve_upgrade_ha_drained
+  until: pve_upgrade_ha_drained.stdout is not search('\(' ~ pve_upgrade_node_name ~ ',')
+  retries: "{{ pve_upgrade_ha_drain_retries | int }}"
+  delay: "{{ pve_upgrade_ha_drain_delay | int }}"
+  changed_when: false
+  check_mode: false
+  when: pve_upgrade_ha_hosted | bool
+  tags:
+    - pve_upgrade
+
+- name: Upgrade the node, always returning it to normal HA scheduling
+  tags:
+    - pve_upgrade
+  block:
+    - name: Query Proxmox VE version before the package upgrade
+      ansible.builtin.command:
+        cmd: pveversion
+      register: pve_upgrade_pveversion_before
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Perform full distribution upgrade (apt full-upgrade)
+      ansible.builtin.apt:
+        upgrade: dist
+      register: pve_upgrade_result
+
+    - name: Remove now-unused packages (apt autoremove)
+      ansible.builtin.apt:
+        autoremove: true
+
+    - name: Keep explicitly declared kernel packages installed
+      ansible.builtin.apt:
+        name: "{{ pve_upgrade_kernel_packages }}"
+        state: present
+      register: pve_upgrade_kernel_packages_result
+      when: pve_upgrade_kernel_packages | length > 0
+
+    - name: Reboot when the running kernel differs from the selected installed kernel
+      ansible.builtin.reboot:
+        reboot_timeout: "{{ pve_upgrade_reboot_timeout | int }}"
+        msg: Reboot triggered by ansible pve_upgrade role
+      register: pve_upgrade_reboot_result
+      when:
+        - pve_upgrade_reboot | bool
+        - >-
+          (pve_upgrade_kernel_version is not none
+           and ansible_kernel != pve_upgrade_kernel_version)
+          or
+          (pve_upgrade_kernel_version is none
+           and (pve_upgrade_result is changed
+                or pve_upgrade_kernel_packages_result is changed))
+
+    - name: Verify membership, HA health and the installed release
+      ansible.builtin.import_tasks: verify.yml
+
+  always:
+    - name: Return the node to normal HA scheduling
+      ansible.builtin.command:
+        cmd: "ha-manager crm-command node-maintenance disable {{ pve_upgrade_node_name }}"
+      when: pve_upgrade_ha_hosted | bool
+      changed_when: true

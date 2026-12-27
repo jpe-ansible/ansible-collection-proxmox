@@ -1,0 +1,22 @@
+---
+- name: Exercise one unsafe upgrade state
+  vars:
+    nvidia_driver_enabled: "{{ upgrade_case.fixture == 'gpu' }}"
+    pve_upgrade_ha_drain_retries: "{{ 0 if upgrade_case.fixture == 'drain' else 30 }}"
+    pve_upgrade_vzdump_wait_timeout_seconds: "{{ upgrade_case.timeout | default(1) }}"
+    pve_upgrade_vzdump_poll_interval_seconds: "{{ upgrade_case.interval | default(1) }}"
+  block:
+    - name: Run the read-only guard
+      ansible.builtin.include_role:
+        name: pve_upgrade
+        tasks_from: "{{ upgrade_case.entry }}"
+
+    - name: Reject unexpected success
+      ansible.builtin.fail:
+        msg: Guard accepted an unsafe upgrade
+  rescue:
+    - name: Verify the exact refusal
+      ansible.builtin.assert:
+        that: >-
+          upgrade_case.guard in (ansible_failed_result.assertion | default(
+          ansible_failed_result.cmd | default(ansible_failed_result.msg | default('')) | string))

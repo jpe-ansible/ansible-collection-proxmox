@@ -1,0 +1,69 @@
+---
+argument_specs:
+  main:
+    short_description: Upgrade a node with a vendor-aware HA drain
+    description: Refuse GPU nodes, wait for backups, drain guests, upgrade packages and verify reboot recovery.
+    options:
+      nvidia_driver_enabled:
+        description: Refuse hosts opted into the NVIDIA driver.
+        type: bool
+        default: false
+      pve_upgrade_reboot:
+        description: Allow a reboot after a change or a selected kernel mismatch.
+        type: bool
+        default: true
+      pve_upgrade_reboot_timeout:
+        description: Seconds to wait for reboot and recovery.
+        type: int
+        default: 600
+      pve_upgrade_kernel_version:
+        description: Optional kernel release to keep installed.
+        type: str
+        default: null
+      pve_upgrade_kernel_packages:
+        description: Packages to keep, defaulting to the signed kernel package for the selected release.
+        type: list
+        elements: str
+      pve_upgrade_ha_drain:
+        description: Use HA maintenance when guests are hosted.
+        type: bool
+        default: true
+      pve_upgrade_ha_drain_retries:
+        description: Number of drain probes.
+        type: int
+        default: 30
+      pve_upgrade_ha_drain_delay:
+        description: Seconds between drain probes.
+        type: int
+        default: 10
+      pve_upgrade_vzdump_wait_timeout_seconds:
+        description: Maximum backup wait in seconds.
+        type: int
+        default: 10800
+      pve_upgrade_vzdump_poll_interval_seconds:
+        description: Seconds between backup probes.
+        type: int
+        default: 60
+      pve_node_cpu_vendor:
+        description: Node names mapped to amd or intel, overriding discovered facts.
+        type: dict
+        default: {}
+      proxmox_node_name:
+        description: Cluster node name for each inventory host when different.
+        type: str
+  refuse_gpu:
+    short_description: Refuse nodes with NVIDIA drivers
+    description: Check driver opt-in before changes.
+    options:
+      nvidia_driver_enabled:
+        description: Refuse hosts opted into the NVIDIA driver.
+        type: bool
+        default: false
+  wait_full_quorum:
+    short_description: Wait for all expected votes
+    description: Require a quorate cluster with full membership.
+    options:
+      pve_upgrade_reboot_timeout:
+        description: Seconds to wait for reboot and recovery.
+        type: int
+        default: 600
