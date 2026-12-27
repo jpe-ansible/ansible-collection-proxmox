@@ -1,0 +1,8 @@
+{{ ansible_managed | comment }}
+# ZFS module parameters applied at boot.
+{% for key, value in zfs_pools_module_params_norm | dictsort %}
+{% if zfs_pools_module_param_comments.get(key) %}
+# {{ zfs_pools_module_param_comments[key] }}
+{% endif %}
+options zfs {{ key }}={{ value }}
+{% endfor %}

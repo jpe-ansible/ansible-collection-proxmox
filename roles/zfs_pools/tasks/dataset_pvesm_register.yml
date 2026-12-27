@@ -1,0 +1,42 @@
+---
+
+- name: "Read Proxmox storage registration for {{ zfs_dataset.value.pvesm_id }}"
+  ansible.builtin.command:
+    cmd: "pvesh get /storage/{{ zfs_dataset.value.pvesm_id }} --output-format json"
+  register: zfs_pools_dataset_pvesm_check
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  tags:
+    - zfs_pools
+
+- name: "Register Proxmox ZFS storage for dataset {{ zfs_pool.key ~ '/' ~ zfs_dataset.key }}"
+  ansible.builtin.command:
+    cmd: >-
+      pvesm add zfspool {{ zfs_dataset.value.pvesm_id }}
+      -pool {{ zfs_pool.key }}/{{ zfs_dataset.key }}
+      -content {{ zfs_dataset.value.content | default(['images', 'rootdir']) | join(',') }}
+      -nodes {{ proxmox_node_name | default(inventory_hostname) }}
+      -sparse {{ 1 if zfs_dataset.value.sparse | default(false) else 0 }}
+  when: zfs_pools_dataset_pvesm_check.rc != 0
+  changed_when: true
+  tags:
+    - zfs_pools
+
+- name: "Reconcile sparse on existing Proxmox storage {{ zfs_dataset.value.pvesm_id }}"
+  ansible.builtin.command:
+    cmd: >-
+      pvesm set {{ zfs_dataset.value.pvesm_id }}
+      -sparse {{ 1 if zfs_dataset.value.sparse | default(false) else 0 }}
+  vars:
+    # pvesh omits `sparse` entirely when it is off, so absent means 0.
+    zfs_pools_pvesm_live_sparse: >-
+      {{ (zfs_pools_dataset_pvesm_check.stdout | from_json).sparse | default(0) | int }}
+    zfs_pools_pvesm_want_sparse: "{{ 1 if zfs_dataset.value.sparse | default(false) else 0 }}"
+  when:
+    - zfs_pools_dataset_pvesm_check.rc == 0
+    - zfs_dataset.value.sparse is defined
+    - zfs_pools_pvesm_live_sparse | int != zfs_pools_pvesm_want_sparse | int
+  changed_when: true
+  tags:
+    - zfs_pools

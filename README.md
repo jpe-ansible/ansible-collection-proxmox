@@ -18,6 +18,10 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [pve_guest_evacuation_restore](roles/pve_guest_evacuation_restore/README.md) | Restore one verified guest archive to explicit storage |
 | [pve_guest_evacuation_lxc_managed_volumes](roles/pve_guest_evacuation_lxc_managed_volumes/README.md) | Transfer and verify stopped LXC managed volumes |
 | [upgrade](roles/upgrade/README.md) | Upgrades one node: gates, snapshot, packages, restart, after checks |
+| [zfs_pools](roles/zfs_pools/README.md) | Reconciles ZFS datasets, exports and storage registrations |
+| [pve_notifications](roles/pve_notifications/README.md) | Manages one ntfy webhook and adds missing matchers |
+| [pve_config_backup](roles/pve_config_backup/README.md) | Archives the cluster configuration and retains recent copies |
+| [hba_storcli](roles/hba_storcli/README.md) | Checks controller drive states for passthrough |
 
 ## Install
 
@@ -61,6 +65,7 @@ To run only the gates or only the after checks, include the role with `tasks_fro
 ```shell
 ansible-galaxy collection install -r requirements.yml
 ANSIBLE_ROLES_PATH=roles ansible-playbook -i localhost, tests/site.yml
+python3 -m unittest discover -s tests -p 'test_zfs*.py'
 ```
 
 ## Tested with

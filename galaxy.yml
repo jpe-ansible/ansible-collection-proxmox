@@ -39,5 +39,6 @@ build_ignore:
   - renovate.json
   - flake.nix
   - flake.lock
+  - molecule
   - tests
   - molecule

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Archive the local cluster configuration. The archive can contain private keys.
+set -uo pipefail
+umask 077
+
+SRC={{ pve_config_backup_source_dir | quote }}
+DEST={{ pve_config_backup_archive_dir | quote }}
+RETAIN={{ pve_config_backup_retain_count }}
+HC={{ pve_config_backup_healthcheck_url | quote }}
+
+ping_hc() { [ -n "$HC" ] && curl -fsS -m 10 --retry 3 -o /dev/null "$1" >/dev/null 2>&1 || true; }
+
+mkdir -p "$DEST" || exit 1
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+archive="${DEST}/pve-etc-${stamp}.tar.gz"
+
+if ! tar czf "$archive.partial" -C "$(dirname "$SRC")" "$(basename "$SRC")"; then
+  echo "pve-config-backup: tar of ${SRC} FAILED" >&2
+  rm -f "$archive.partial"
+  ping_hc "${HC}/fail"
+  exit 1
+fi
+mv -f "$archive.partial" "$archive" || exit 1
+
+# Keep the newest archives. The raw block protects Bash's array length from Jinja.
+mapfile -d '' -t existing < <(find "$DEST" -maxdepth 1 -name 'pve-etc-*.tar.gz' -type f -print0 | sort -z)
+excess=$(( {% raw %}${#existing[@]}{% endraw %} - RETAIN ))
+if [ "$excess" -gt 0 ]; then
+  printf '%s\0' "${existing[@]:0:$excess}" | xargs -0 -r rm -f
+fi
+
+ping_hc "${HC}"

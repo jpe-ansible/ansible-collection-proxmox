@@ -1,0 +1,95 @@
+---
+- name: Prepare a directory for a local API command
+  ansible.builtin.tempfile:
+    state: directory
+  register: test_bin
+
+- name: Exercise notification routing
+  vars:
+    ansible_virtualization_type: kvm
+    pve_notifications_config_host: "{{ inventory_hostname }}"
+    pve_notifications_ntfy_url: https://example.invalid/topic
+    pve_notifications_ntfy_token: unused-fixture
+    pve_notifications_matchers:
+      - {name: fence, type: fencing}
+      - {name: backup, type: vzdump, severity: error}
+    test_title: "{% raw %}{{ fields.type }} ({{ fields.hostname }}) =?UTF-8?Q?=E2=80=94?= {{ title }}{% endraw %}"
+    test_message: "{% raw %}{{ message }}{% endraw %}"
+    test_live:
+      url: "{{ pve_notifications_ntfy_url }}"
+      method: post
+      body: "{{ test_message | b64encode }}"
+      header: ["name=Title,value={{ test_title | b64encode }}"]
+  environment:
+    PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+  block:
+    - name: Record writes and return the supplied current state
+      ansible.builtin.include_tasks: stand_ins.yml
+      vars:
+        test_commands:
+          pvesh: |
+            if [ "$1" = get ]; then
+              test -n "$CURRENT" || exit 1
+              printf '%s\n' "$CURRENT"
+            else
+              printf '%s\n' "$*" >> "{{ test_bin.path }}/writes"
+            fi
+
+    - name: Check refusals before any write
+      ansible.builtin.include_tasks: notification_refusal.yml
+      loop:
+        - {writer: "", refusal: Require a selected notification writer}
+        - {writer: unselected, refusal: Require a selected notification writer}
+        - {url: "", refusal: Require a named webhook and a publish URL}
+        - {url: /topic, refusal: Require a named webhook and a publish URL}
+        - {target: "", refusal: Require a named webhook and a publish URL}
+      loop_control:
+        loop_var: test_case
+
+    - name: Create the target and both shapes of matcher
+      ansible.builtin.include_role:
+        name: pve_notifications
+        apply:
+          environment:
+            CURRENT: ""
+
+    - name: Fix a drifted target without recreating its matchers
+      ansible.builtin.include_role:
+        name: pve_notifications
+        apply:
+          environment:
+            CURRENT: "{{ test_live | combine({'body': ''}) | to_json }}"
+
+    - name: Leave a matching target alone
+      ansible.builtin.include_role:
+        name: pve_notifications
+        apply:
+          environment:
+            CURRENT: "{{ test_live | to_json }}"
+
+    - name: Read all notification writes
+      ansible.builtin.slurp:
+        src: "{{ test_bin.path }}/writes"
+      register: test_notifications
+
+    - name: Check the encoded title, body, exact routing and write count
+      ansible.builtin.assert:
+        that:
+          - writes | length == 4
+          - writes[0].startswith('create /cluster/notifications/endpoints/webhook --name ntfy-proxmox ')
+          - "'--url https://example.invalid/topic --method post' in writes[0]"
+          - "'--body ' ~ test_live.body ~ ' --header ' ~ test_live.header[0] in writes[0]"
+          - writes[1].startswith('create /cluster/notifications/matchers --name fence --target ntfy-proxmox --match-field exact:type=fencing ')
+          - "'--match-severity' not in writes[1]"
+          - writes[2].startswith('create /cluster/notifications/matchers --name backup --target ntfy-proxmox --match-field exact:type=vzdump ')
+          - writes[2].endswith('--match-severity error')
+          - writes[3].startswith('set /cluster/notifications/endpoints/webhook/ntfy-proxmox ')
+          - "'--body ' ~ test_live.body ~ ' --header ' ~ test_live.header[0] in writes[3]"
+          - "pve_notifications_ntfy_token not in test_notifications.content | b64decode"
+      vars:
+        writes: "{{ (test_notifications.content | b64decode).splitlines() }}"
+  always:
+    - name: Remove local API command
+      ansible.builtin.file:
+        path: "{{ test_bin.path }}"
+        state: absent

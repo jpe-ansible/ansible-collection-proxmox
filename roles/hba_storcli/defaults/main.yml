@@ -1,0 +1,40 @@
+---
+# renovate: ignore — verify the vendor checksum manually with each release.
+hba_storcli_archive_version: "7.2313.0_A14"
+hba_storcli_archive_url: "https://dl.dell.com/FOLDER09770976M/1/PERCCLI_{{ hba_storcli_archive_version }}_Linux.tar.gz"
+hba_storcli_archive_checksum: "sha256:db518857870e62ac3690ffdafcb16f55d8f69537c21eaa717c1daff4232e0a75"
+hba_storcli_archive_deb_member: "PERCCLI_{{ hba_storcli_archive_version }}_Linux/perccli_007.2313.0000.0000_all.deb"
+hba_storcli_download_user_agent: "jacobpevans.proxmox/hba_storcli"
+
+hba_storcli_enabled: true
+
+hba_storcli_controller_index: 0
+
+# Drive states perccli64 reports that are acceptable. "JBOD" and "UGood"
+# (Unconfigured Good) both indicate true passthrough; a drive under a RAID0
+# virtual disk instead shows state "Onln" attached to a "DG" (drive group).
+hba_storcli_acceptable_states:
+  - JBOD
+  - UGood
+
+# Optional override for air-gapped hosts: a locally-reachable .deb path to
+# install from instead of downloading the pinned archive above.
+hba_storcli_package_path: ""
+hba_storcli_binary_name: perccli64
+hba_storcli_binary_search_paths:
+  - /opt/MegaRAID/perccli/perccli64
+  - /usr/sbin/perccli64
+  - /usr/local/sbin/perccli64
+
+# The controller uses spaces in JSON keys. Read them directly in Jinja.
+hba_storcli_drives: >-
+  {{ (((((hba_storcli_drive_query | default({}, true)).stdout
+         | default('{}', true) | from_json).Controllers
+        | default([], true))[0] | default({}, true))['Response Data']
+      | default({}, true))['Drive Information'] | default([], true) }}
+
+# Any drive whose state is outside the accepted passthrough states. Empty list
+# means every drive is true passthrough.
+hba_storcli_bad_drives: >-
+  {{ hba_storcli_drives | default([], true)
+     | rejectattr('State', 'in', hba_storcli_acceptable_states) | list }}

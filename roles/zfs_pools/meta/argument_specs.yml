@@ -1,0 +1,112 @@
+---
+argument_specs:
+  main:
+    short_description: Manage ZFS pools, datasets and Proxmox storage registrations
+    description: Reconcile storage declarations with explicit authorization for pool creation.
+    options:
+      zfs_pools_from_tofu:
+        description: Caller-supplied per-node declaration with pools and optional module_params.
+        type: dict
+      zfs_pools_config:
+        description: Per-node configuration. Defaults to the caller declaration or an empty mapping.
+        type: dict
+      zfs_pools_map:
+        description: >-
+          Pools by name. Entries accept raid, register, content, sparse, pool_properties,
+          topology and datasets. Each named dataset requires quota and may specify properties,
+          apps_storage_create_only, nfs_export, nfs_export_permissions, pvesm_id, content and sparse.
+        type: dict
+        default: "{{ zfs_pools_config.pools | default({}) }}"
+      proxmox_node_name:
+        description: Node identifier for storage registration.
+        type: str
+        default: "{{ inventory_hostname }}"
+      zfs_pools_root_dataset:
+        description: Override the ZFS root dataset. An empty string selects mount discovery.
+        type: str
+        default: ""
+      zfs_pools_root_findmnt_argv:
+        description: Command returning the root filesystem type and source.
+        type: list
+        elements: str
+        default: [findmnt, --raw, --noheadings, --output, "FSTYPE,SOURCE", --target, /]
+      zfs_pools_root_refreservation:
+        description: Headroom reserved for the ZFS root dataset.
+        type: str
+        default: 6G
+      zfs_pools_bulk_pool_name:
+        description: Pool for node-local datasets. Empty disables node-local provisioning.
+        type: str
+        default: ""
+      zfs_pools_bulk_node_parent_dataset:
+        description: Full name of the per-node parent on the selected pool.
+        type: str
+        default: "{{ zfs_pools_bulk_pool_name }}/{{ inventory_hostname }}"
+      zfs_pools_bulk_node_parent_properties:
+        description: Properties of the node-local parent dataset.
+        type: dict
+        default: {canmount: "off", mountpoint: "none"}
+      zfs_pools_bulk_node_dataset_compression:
+        description: Compression for node-local children.
+        type: str
+        default: lz4
+      zfs_pools_bulk_node_dataset_specs:
+        description: Children of the per-node parent.
+        type: list
+        elements: dict
+        options:
+          name:
+            description: Child dataset name.
+            type: str
+            required: true
+          mountpoint:
+            description: Target directory for the child.
+            type: path
+            required: true
+          quota:
+            description: Child quota size or explicit none.
+            type: str
+            required: true
+        default:
+          - {name: apt-cache, mountpoint: /var/cache/apt, quota: 5G}
+          - {name: atop, mountpoint: /var/log/atop, quota: 3G}
+      zfs_pools_vm_disk_properties:
+        description: Property overrides by full dataset name. Reservations require sufficient parent space.
+        type: dict
+        default: {}
+      zfs_pools_allow_create:
+        description: Authorize creation of missing pools with explicitly listed devices.
+        type: bool
+        default: false
+      zfs_pools_devices:
+        description: Device lists keyed by pool name. Use stable device paths.
+        type: dict
+        default: {}
+      zfs_pools_manage_import:
+        description: Manage boot-time import policy.
+        type: bool
+        default: true
+      zfs_pools_cachefile_default:
+        description: Default cache path represented by a dash in ZFS output.
+        type: path
+        default: /etc/zfs/zpool.cache
+      zfs_pools_cachefile:
+        description: Cache file property to apply to present pools.
+        type: str
+        default: "{{ zfs_pools_cachefile_default }}"
+      zfs_pools_import_units:
+        description: Units to enable for import at boot.
+        type: list
+        elements: str
+        default: [zfs-import-cache.service, zfs-import.target]
+      zfs_pools_module_params:
+        description: ZFS module options for boot and writable runtime parameters.
+        type: dict
+        default: "{{ zfs_pools_config.module_params | default({}) }}"
+      zfs_pools_module_param_comments:
+        description: Explanatory comments by module option name.
+        type: dict
+      zfs_pools_force_initramfs_refresh:
+        description: Rebuild the boot images even if the module configuration is unchanged.
+        type: bool
+        default: false

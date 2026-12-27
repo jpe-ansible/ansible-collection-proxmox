@@ -1,0 +1,211 @@
+---
+- name: Verify storage guards and registration with local commands
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    ansible_virtualization_type: kvm
+    test_registration:
+      sparse: true
+      content: [images]
+      datasets:
+        guests:
+          quota: none
+          pvesm_id: guest-storage
+          sparse: true
+    test_cases:
+      - name: empty pool name
+        pools: {"": {}}
+        refusal: Require nonempty pool and node names
+      - name: empty node name
+        node: ""
+        refusal: Require nonempty pool and node names
+      - name: missing quota
+        pool: {datasets: {data: {}}}
+        refusal: Assert all declared ZFS datasets specify a quota
+      - name: null quota
+        pool: {datasets: {data: {quota: null}}}
+        refusal: Assert all declared ZFS datasets specify a quota
+      - name: empty quota
+        pool: {datasets: {data: {quota: ""}}}
+        refusal: Assert all declared ZFS datasets specify a quota
+      - name: unreadable root
+        root: ""
+        refusal: Require root mount filesystem information
+      - name: unresolved ZFS source
+        root: zfs
+        refusal: Require a root dataset from findmnt or inventory
+      - name: unreadable root reservation
+        root: zfs tank/ROOT/current
+        read_error: refreservation
+        refusal: Read the current root dataset reservation
+      - name: reserve headroom on the detected root
+        root: zfs tank/ROOT/current
+        writes: [zfs set refreservation=6G tank/ROOT/current]
+      - name: pool probe error with creation authorized
+        read_error: pool
+        allow: true
+        devices: {tank: [fixture]}
+        refusal: Check which declared ZFS pools exist
+      - name: dataset probe error
+        read_error: dataset
+        pool: {datasets: {data: {quota: none}}}
+        refusal: Check datasets exist in pool
+      - name: unreadable quota
+        read_error: quota
+        pool: {datasets: {data: {quota: 1G}}}
+        refusal: Read current dataset quotas in pool
+      - name: disk probe error distinct from a missing disk
+        read_error: dataset
+        overrides: {tank/guest: {quota: 1G}}
+        refusal: Check the ad-hoc property dataset exists
+      - name: parent outside the selected pool
+        parent: other/local
+        refusal: Require the node-local parent on the selected pool
+      - name: named parent overrides the inventory name
+        parent: tank/local
+        writes:
+          - zfs set canmount=off tank/local
+          - zfs set mountpoint=none tank/local
+      - name: default cachefile reported with a dash
+        cache: "-"
+      - name: import cache disabled on a present pool
+        cache: none
+        writes: [zpool set cachefile=/etc/zfs/zpool.cache tank]
+      - name: missing pool with devices but no consent
+        missing: true
+        devices: {tank: [fixture]}
+        refusal: Assert registerable pools exist (creation is a commissioning step)
+      - name: authorized but no device list for this pool
+        missing: true
+        allow: true
+        devices: {other: [fixture]}
+        refusal: Require devices before creating a missing pool
+      - name: empty device list
+        missing: true
+        allow: true
+        devices: {tank: []}
+        refusal: Require devices before creating a missing pool
+      - name: empty device path
+        missing: true
+        allow: true
+        devices: {tank: [""]}
+        refusal: Require devices before creating a missing pool
+      - name: device string instead of a list
+        missing: true
+        allow: true
+        devices: {tank: fixture}
+        refusal: Require devices before creating a missing pool
+      - name: permission settings without an export
+        pool: {datasets: {data: {quota: none, nfs_export_permissions: {}}}}
+        refusal: Require an NFS export when dataset export permissions are declared
+      - name: permission settings with a null export
+        pool: {datasets: {data: {quota: none, nfs_export: null, nfs_export_permissions: {}}}}
+        refusal: Require an NFS export when dataset export permissions are declared
+      - name: permission settings with an empty export
+        pool: {datasets: {data: {quota: none, nfs_export: "", nfs_export_permissions: {}}}}
+        refusal: Require an NFS export when dataset export permissions are declared
+      - name: different layout
+        pool: {topology: {type: raidz1, width: 2}}
+        refusal: Assert vdev topology matches the declaration
+      - name: different width
+        pool: {topology: {type: mirror, width: 3}}
+        refusal: Assert vdev topology matches the declaration
+      - name: different immutable sector size
+        pool: {topology: {type: mirror, width: 2, ashift: 13}}
+        refusal: Compare ashift
+      - name: unregistered absent pool
+        pool: {register: false}
+        missing: true
+      - name: unspecified topology and sparse state leave storage alone
+        pool: {topology: null}
+        live: sparse
+      - name: create and register both storage types in one pass
+        missing: true
+        allow: true
+        devices: {tank: [fixture]}
+        pool: "{{ test_registration }}"
+        live: absent
+        writes:
+          - zpool create -o ashift=12 tank fixture
+          - "pvesm add zfspool guest-storage -pool tank/guests -content images,rootdir -nodes {{ inventory_hostname }} -sparse 1"
+          - "pvesm add zfspool tank -pool tank -content images -nodes {{ inventory_hostname }} -sparse 1"
+      - name: present pool and dataset with omitted sparse bits
+        pool: "{{ test_registration }}"
+        allow: true
+        devices: {tank: [fixture]}
+        writes: [pvesm set guest-storage -sparse 1, pvesm set tank -sparse 1]
+      - name: matching pool and dataset need no writes
+        pool: "{{ test_registration }}"
+        live: sparse
+      - name: explicit thick storage at both levels
+        pool:
+          sparse: false
+          datasets:
+            guests: {quota: none, pvesm_id: guest-storage, sparse: false}
+        live: sparse
+        writes: [pvesm set guest-storage -sparse 0, pvesm set tank -sparse 0]
+      - name: one byte of quota rounding is not drift
+        pool: {datasets: {data: {quota: 1G}}}
+        quota: 1073741823
+      - name: explicit uncapped quota removes a limit
+        pool: {datasets: {data: {quota: none}}}
+        quota: 1073741824
+        writes: [zfs set quota=none tank/data]
+
+  tasks:
+    - name: Create a private command directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Run command fixtures
+      environment:
+        PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+        WRITES: "{{ test_bin.path }}/writes"
+      block:
+        - name: Supply local storage commands
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_commands:
+              zpool: |
+                case "$1" in
+                  list) test "$READ_ERROR" != pool || exit 2; test "$MISSING" = no ;;
+                  status) printf '\t  mirror-0\n\t    first\n\t    second\n' ;;
+                  get) if test "$5" = cachefile; then echo "$CACHE"; else echo 12; fi ;;
+                  *) echo "zpool $*" >> "$WRITES" ;;
+                esac
+              zfs: |
+                case "$1" in
+                  list) test "${READ_ERROR:-}" != dataset || exit 2; test "$5" != "tank/local/child" ;;
+                  get) test "$READ_ERROR" != "$5" || exit 2; echo "$QUOTA" ;;
+                  *) echo "zfs $*" >> "$WRITES" ;;
+                esac
+              pvesh: |
+                test "$1" = get && test "$3 $4" = '--output-format json' || exit 2
+                case "$LIVE" in
+                  absent) exit 1 ;;
+                  sparse) echo '{"sparse":1}' ;;
+                  *) echo '{}' ;;
+                esac
+              pvesm: |
+                echo "pvesm $*" >> "$WRITES"
+
+        - name: Test each storage declaration
+          ansible.builtin.include_tasks: tasks/zfs_pool_case.yml
+          loop: "{{ test_cases }}"
+          loop_control:
+            loop_var: test_case
+            label: "{{ test_case.name }}"
+
+        - name: Exercise occupied mountpoints
+          ansible.builtin.include_tasks: tasks/zfs_mountpoints.yml
+      always:
+        - name: Remove storage command fixtures
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent
+
+    - name: Check reservation headroom and create-only datasets
+      ansible.builtin.include_tasks: ../molecule/zfs_pools/tasks/verify_datasets.yml
