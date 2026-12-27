@@ -1,0 +1,45 @@
+---
+- name: Enumerate LXC containers present on this host
+  ansible.builtin.command:
+    cmd: pct list
+  register: lxc_features_pct_list
+  changed_when: false
+  # Read-only; a check run needs the live container list to preview feature changes.
+  check_mode: false
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+    - lxc_features_service_vmids_from_tofu | length > 0
+  tags:
+    - lxc_features
+
+- name: Build the set of VMIDs present on this host
+  ansible.builtin.set_fact:
+    lxc_features_present: >-
+      {{
+        lxc_features_pct_list.stdout_lines | default([])
+        | map('regex_search', '^\d+')
+        | select('truthy')
+        | list
+      }}
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+    - lxc_features_service_vmids_from_tofu | length > 0
+  tags:
+    - lxc_features
+
+- name: Reset the changed-container accumulator
+  ansible.builtin.set_fact:
+    lxc_features_changed: []
+  tags:
+    - lxc_features
+
+- name: Configure container-nesting guests present on this host
+  ansible.builtin.include_tasks: configure_container.yml
+  loop: "{{ lxc_features_service_vmids_from_tofu | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} -> {{ item.value }}"
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+    - item.value | string in lxc_features_present | default([])
+  tags:
+    - lxc_features

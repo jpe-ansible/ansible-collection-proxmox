@@ -1,0 +1,15 @@
+---
+driver:
+  name: docker
+prerun: false
+provisioner:
+  name: ansible
+  config_options:
+    defaults:
+      roles_path: ${MOLECULE_PROJECT_DIRECTORY}/roles
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: docker
+verifier:
+  name: ansible

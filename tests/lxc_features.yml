@@ -1,0 +1,54 @@
+---
+- name: Verify local nesting selection and exact feature comparison
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    lxc_features_service_vmids_from_tofu:
+      absent: 100
+      matching: 101
+      changed: 102
+  tasks:
+    - name: Create the fixture directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Exercise the role with a local pct
+      environment:
+        PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Provide one matching and one stopped container
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_commands:
+              pct: |-
+                echo "$@" >> {{ test_bin.path }}/calls
+                case "$1 $2" in
+                  'list ') printf '101 running\n102 stopped\n' ;;
+                  'config 101') echo 'features: fuse=1,keyctl=1,nesting=1' ;;
+                  'config 102') echo 'features: nesting=1' ;;
+                  'status 102') echo 'status: stopped' ;;
+                  'set 102'|'start 102') exit 0 ;;
+                  *) exit 1 ;;
+                esac
+
+        - name: Apply the requested features
+          ansible.builtin.include_role:
+            name: lxc_features
+
+        - name: Run the restart handler
+          ansible.builtin.meta: flush_handlers
+
+        - name: Require only the local drifted container to change
+          ansible.builtin.assert:
+            that:
+              - lxc_features_changed == ['102']
+              - >-
+                lookup('ansible.builtin.file', test_bin.path ~ '/calls').splitlines() ==
+                ['list', 'config 101', 'config 102', 'set 102 --features nesting=1,keyctl=1,fuse=1', 'status 102', 'start 102']
+      always:
+        - name: Remove the fixture directory
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent

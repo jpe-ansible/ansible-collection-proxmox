@@ -19,3 +19,6 @@
 
 - name: Verify routine quorum headroom
   ansible.builtin.import_playbook: quorum_guard.yml
+
+- name: Verify local container nesting
+  ansible.builtin.import_playbook: lxc_features.yml
