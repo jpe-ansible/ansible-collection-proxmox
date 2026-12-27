@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.pve_api_tokens - reconcile API users and publish tokens and optional CA certificates with version checks.
