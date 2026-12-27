@@ -1,6 +1,6 @@
 ---
 argument_specs:
-  main:
+  host:
     short_description: Install and verify the NVIDIA driver for the selected kernel
     description: Check PCI hardware and DKMS, manage boot units and optionally build CUDA tools.
     options:
@@ -104,7 +104,7 @@ argument_specs:
         description: Optional board power cap in watts.
         type: int
         default: null
-  upgrade:
+  main:
     short_description: Install one exact version of the open kernel driver
     description:
       Installs one exact driver version with DKMS, keeps the free driver away from the card, and creates the device nodes at boot.

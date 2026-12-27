@@ -5,8 +5,11 @@
   become: false
   gather_facts: true
 
-  roles:
-    - role: nvidia_driver
+  tasks:
+    - name: Manage the host driver
+      ansible.builtin.include_role:
+        name: nvidia_driver
+        tasks_from: host
 
 - name: Converge with the role enabled
   hosts: all
@@ -16,5 +19,8 @@
   vars:
     nvidia_driver_enabled: true
 
-  roles:
-    - role: nvidia_driver
+  tasks:
+    - name: Manage the host driver
+      ansible.builtin.include_role:
+        name: nvidia_driver
+        tasks_from: host
