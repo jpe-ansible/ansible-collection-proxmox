@@ -1,0 +1,51 @@
+---
+- name: Create isolated volume fixtures
+  ansible.builtin.tempfile:
+    state: directory
+  register: test_bin
+
+- name: Check volume comparisons
+  block:
+    - name: Require physical traversal for ACLs
+      ansible.builtin.include_tasks: tasks/stand_ins.yml
+      vars:
+        test_commands:
+          getfacl: |
+            test "$1" = --physical || exit 1
+            shift
+            printf '%s\n' "$@"
+
+    - name: Prove physical ACL manifests accept identical broken absolute symlinks
+      ansible.builtin.shell: |
+        set -euo pipefail
+        export PATH="$PWD:$PATH"
+        for side in source target; do
+          mkdir "$side"
+          ln -s /missing/example "$side/absolute-link"
+          (cd "$side" && find . -xdev -print0 | LC_ALL=C sort -z |
+            xargs -0 -r getfacl --physical --absolute-names --numeric --skip-base --no-effective | sha256sum) > "$side.acl"
+        done
+        cmp source.acl target.acl
+      args:
+        chdir: "{{ test_bin.path }}"
+        executable: /bin/bash
+      changed_when: false
+
+    - name: Prove delete dry run reports arbitrary extra target content
+      ansible.builtin.shell: |
+        set -euo pipefail
+        printf source > source/payload
+        cp source/payload target/payload
+        printf arbitrary > target/extra
+        rsync --archive --checksum --dry-run --delete --itemize-changes source/ target/ |
+          grep -E '\*deleting[[:space:]]+extra'
+        test -f target/extra
+      args:
+        chdir: "{{ test_bin.path }}"
+        executable: /bin/bash
+      changed_when: false
+  always:
+    - name: Remove isolated volume fixtures
+      ansible.builtin.file:
+        path: "{{ test_bin.path }}"
+        state: absent

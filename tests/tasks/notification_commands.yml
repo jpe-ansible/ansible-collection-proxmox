@@ -35,6 +35,19 @@
               printf '%s\n' "$*" >> "{{ test_bin.path }}/writes"
             fi
 
+    - name: Exercise the Docker skip guard with a selected writer
+      ansible.builtin.include_role:
+        name: pve_notifications
+      vars:
+        ansible_virtualization_type: docker
+        pve_notifications_enabled: true
+
+    - name: Assert the Docker skip guard held
+      ansible.builtin.assert:
+        that:
+          - (test_bin.path ~ '/writes') is not exists
+          - "'/etc/pve/notifications.cfg' is not exists"
+
     - name: Check refusals before any write
       ansible.builtin.include_tasks: notification_refusal.yml
       loop:
