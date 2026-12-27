@@ -17,3 +17,20 @@ argument_specs:
         description: The number of seconds the role waits between two checks of the cluster status.
         type: int
         default: 10
+  converge:
+    short_description: Check configured quorum headroom during routine convergence
+    description: Discount declared powered-off voters from the highest expected vote count before checking the minimum.
+    options:
+      pve_quorum_guard_enabled:
+        description: Run the routine headroom check.
+        type: bool
+        default: true
+      pve_quorum_guard_powered_off_voters:
+        description: Names of configured Corosync voters that cannot cast their votes.
+        type: list
+        elements: str
+        default: []
+      pve_quorum_guard_min_headroom:
+        description: Minimum number of additional votes the configuration can lose.
+        type: int
+        default: 1

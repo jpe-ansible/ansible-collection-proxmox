@@ -1,0 +1,8 @@
+---
+pve_disk_inventory_enabled: true
+pve_disk_inventory_artifact: "{{ playbook_dir }}/../.artifacts/drives.json"
+pve_disk_inventory_exclude_types:
+  - usb
+pve_disk_inventory_group: proxmox
+pve_disk_inventory_allow_partial: false
+pve_disk_inventory_publish: true

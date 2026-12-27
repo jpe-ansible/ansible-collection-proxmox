@@ -13,3 +13,9 @@
 
 - name: Verify that pct set keeps the container protection
   ansible.builtin.import_playbook: protected_pct_set/verify.yml
+
+- name: Verify physical drive collection and publication guards
+  ansible.builtin.import_playbook: pve_disk_inventory.yml
+
+- name: Verify routine quorum headroom
+  ansible.builtin.import_playbook: quorum_guard.yml
