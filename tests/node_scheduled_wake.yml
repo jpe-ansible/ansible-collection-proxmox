@@ -1,0 +1,61 @@
+---
+- name: Verify wake input guards without running IPMI
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    ansible_virtualization_type: docker
+    test_target: {name: fixture, bmc_host: "{{ inventory_hostname }}"}
+  tasks:
+    - name: Exercise the empty target list
+      ansible.builtin.include_role:
+        name: node_scheduled_wake
+
+    - name: Require no scheduled wake
+      ansible.builtin.assert:
+        that: node_scheduled_wake_timer is skipped
+
+    - name: Reject unsafe wake configuration before installing anything
+      ansible.builtin.include_tasks: tasks/hardware_refusal.yml
+      vars:
+        test_role: node_scheduled_wake
+        node_scheduled_wake_targets: "{{ test_case.targets | default([test_target]) }}"
+        node_scheduled_wake_randomized_delay_sec: "{{ test_case.delay | default(0) }}"
+        node_scheduled_wake_bmc_username: "{{ test_case.user | default('fixture') }}"
+        node_scheduled_wake_bmc_password: "{{ test_case.value | default('fixture') }}"
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+      loop:
+        - name: missing endpoint
+          targets: [{name: fixture}]
+          refusal: Assert each wake target has a non-empty bmc_host
+        - name: blank endpoint
+          targets: [{name: fixture, bmc_host: " "}]
+          refusal: Assert each wake target has a non-empty bmc_host
+        - name: malformed endpoint
+          targets: [{name: fixture, bmc_host: "-option"}]
+          refusal: Assert each wake target has a non-empty bmc_host
+        - name: invalid unit path
+          targets: [{name: ../fixture}]
+          refusal: Require safe unique wake unit names
+        - name: repeated unit
+          targets: ["{{ test_target }}", "{{ test_target }}"]
+          refusal: Require safe unique wake unit names
+        - name: empty calendar
+          targets: [{name: fixture, bmc_host: "{{ inventory_hostname }}", on_calendar: []}]
+          refusal: Assert each wake target has a non-empty bmc_host
+        - name: blank calendar entry
+          targets: [{name: fixture, bmc_host: "{{ inventory_hostname }}", on_calendar: [daily, " "]}]
+          refusal: Assert each wake target has a non-empty bmc_host
+        - name: negative delay
+          delay: -1
+          refusal: Assert each wake target has a non-empty bmc_host
+        - name: missing user
+          user: ""
+          refusal: Require wake credentials before changing timers
+        - name: missing password
+          value: ""
+          refusal: Require wake credentials before changing timers

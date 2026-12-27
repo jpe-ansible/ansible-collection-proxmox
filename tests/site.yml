@@ -20,5 +20,8 @@
 - name: Verify routine quorum headroom
   ansible.builtin.import_playbook: quorum_guard.yml
 
+- name: Verify node_scheduled_wake guards
+  ansible.builtin.import_playbook: node_scheduled_wake.yml
+
 - name: Verify node_auto_poweroff guards
   ansible.builtin.import_playbook: node_auto_poweroff.yml

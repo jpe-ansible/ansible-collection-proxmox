@@ -1,0 +1,177 @@
+---
+- name: Require safe unique wake unit names
+  ansible.builtin.assert:
+    that:
+      - item.name is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+      - node_scheduled_wake_targets | map(attribute='name') | unique | length == node_scheduled_wake_targets | length
+  loop: "{{ node_scheduled_wake_targets }}"
+  tags: [node_scheduled_wake]
+
+- name: Assert each wake target has a non-empty bmc_host
+  ansible.builtin.assert:
+    that:
+      - item.bmc_host | default('', true) | trim | length > 0
+      - item.bmc_host is match('^[A-Za-z0-9:][A-Za-z0-9:._-]*$')
+      - item.on_calendar | default(node_scheduled_wake_on_calendar) | length > 0
+      - item.on_calendar | default(node_scheduled_wake_on_calendar) | map('trim') | reject | list | length == 0
+      - node_scheduled_wake_randomized_delay_sec | int >= 0
+    fail_msg: Supply a BMC endpoint and a wake schedule for each enabled target.
+  loop: "{{ node_scheduled_wake_targets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: node_scheduled_wake_enabled | bool
+  tags: [node_scheduled_wake]
+
+- name: Require wake credentials before changing timers
+  ansible.builtin.assert:
+    that:
+      - node_scheduled_wake_bmc_username | default('', true) | trim | length > 0
+      - node_scheduled_wake_bmc_password | default('', true) | trim | length > 0
+  no_log: true
+  when:
+    - node_scheduled_wake_enabled | bool
+    - node_scheduled_wake_targets | length > 0
+  tags: [node_scheduled_wake]
+
+- name: Ensure ipmitool is installed (the controller issues the IPMI power-on)
+  ansible.builtin.apt:
+    name: ipmitool
+    state: present
+    update_cache: true
+  when:
+    - node_scheduled_wake_enabled | bool
+    - node_scheduled_wake_targets | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - node_scheduled_wake
+
+- name: Create the node_scheduled_wake credentials directory
+  ansible.builtin.file:
+    path: /etc/node-scheduled-wake
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when:
+    - node_scheduled_wake_enabled | bool
+    - node_scheduled_wake_targets | length > 0
+  tags:
+    - node_scheduled_wake
+
+- name: Write the per-target BMC credentials EnvironmentFile
+  ansible.builtin.template:
+    src: wake-bmc-env.j2
+    dest: "/etc/node-scheduled-wake/{{ item.name }}.env"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ node_scheduled_wake_targets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+  when:
+    - node_scheduled_wake_enabled | bool
+  tags:
+    - node_scheduled_wake
+
+- name: Render the wake service unit per target
+  ansible.builtin.template:
+    src: node-scheduled-wake.service.j2
+    dest: "/etc/systemd/system/node-scheduled-wake-{{ item.name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ node_scheduled_wake_targets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - node_scheduled_wake_enabled | bool
+  notify: Reload systemd for wake timers
+  tags:
+    - node_scheduled_wake
+
+- name: Render the wake timer unit per target
+  ansible.builtin.template:
+    src: node-scheduled-wake.timer.j2
+    dest: "/etc/systemd/system/node-scheduled-wake-{{ item.name }}.timer"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ node_scheduled_wake_targets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - node_scheduled_wake_enabled | bool
+  notify: Reload systemd for wake timers
+  tags:
+    - node_scheduled_wake
+
+- name: Reload systemd before enabling the timers
+  ansible.builtin.meta: flush_handlers
+
+- name: Set each wake timer's enabled/state from the feature flag
+  ansible.builtin.systemd_service:
+    name: "node-scheduled-wake-{{ item.name }}.timer"
+    enabled: "{{ node_scheduled_wake_enabled | bool }}"
+    state: "{{ 'started' if (node_scheduled_wake_enabled | bool) else 'stopped' }}"
+  loop: "{{ node_scheduled_wake_targets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: node_scheduled_wake_timer
+  failed_when: >-
+    node_scheduled_wake_timer is failed and
+    (node_scheduled_wake_enabled | bool or 'Could not find the requested service' not in node_scheduled_wake_timer.msg | default(''))
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - node_scheduled_wake
+
+- name: List installed wake timer units
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    patterns: "node-scheduled-wake-*.timer"
+    file_type: file
+  register: node_scheduled_wake_installed
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - node_scheduled_wake
+
+- name: Compute orphaned wake target names
+  ansible.builtin.set_fact:
+    node_scheduled_wake_orphans: >-
+      {{ (node_scheduled_wake_installed.files | default([]) | map(attribute='path')
+          | map('basename')
+          | map('regex_replace', '^node-scheduled-wake-(.*)\.timer$', '\1') | list)
+         | difference(node_scheduled_wake_targets | map(attribute='name') | list) }}
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - node_scheduled_wake
+
+- name: Stop and disable orphaned wake timers
+  ansible.builtin.systemd_service:
+    name: "node-scheduled-wake-{{ item }}.timer"
+    enabled: false
+    state: stopped
+  loop: "{{ node_scheduled_wake_orphans | default([]) }}"
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - node_scheduled_wake
+
+- name: Remove orphaned wake unit and credential files
+  ansible.builtin.file:
+    path: "{{ item.1 | format(item.0) }}"
+    state: absent
+  loop: "{{ node_scheduled_wake_orphans | default([])
+    | product(['/etc/systemd/system/node-scheduled-wake-%s.timer',
+    '/etc/systemd/system/node-scheduled-wake-%s.service',
+    '/etc/node-scheduled-wake/%s.env']) }}"
+  loop_control:
+    label: "{{ item.1 | format(item.0) }}"
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+  notify: Reload systemd for wake timers
+  tags:
+    - node_scheduled_wake

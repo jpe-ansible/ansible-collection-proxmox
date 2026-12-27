@@ -1,0 +1,43 @@
+---
+argument_specs:
+  main:
+    short_description: Schedule IPMI wake timers for explicit targets
+    description: Install one nonpersistent timer and one IPMI power-on service per requested target.
+    options:
+      node_scheduled_wake_enabled:
+        description: Start each specified timer or stop and disable it.
+        type: bool
+        default: true
+      node_scheduled_wake_targets:
+        description: Wake targets. An empty list retires installed wake timers.
+        type: list
+        default: []
+        elements: dict
+        options:
+          name:
+            description: Unique unit and credential file identifier.
+            type: str
+            required: true
+          bmc_host:
+            description: Controller endpoint required for an enabled target.
+            type: str
+          on_calendar:
+            description: Local calendar expressions overriding the shared schedule.
+            type: list
+            elements: str
+      node_scheduled_wake_on_calendar:
+        description: Local systemd calendar expressions for targets without overrides.
+        type: list
+        default: ["*-*-* 03:00:00", "*-*-* 15:00:00"]
+        elements: str
+      node_scheduled_wake_randomized_delay_sec:
+        description: Maximum fixed random delay in seconds.
+        type: int
+        default: 1800
+      node_scheduled_wake_bmc_username:
+        description: IPMI user, read from IDRAC_USERNAME unless provided.
+        type: str
+      node_scheduled_wake_bmc_password:
+        description: IPMI password, read from IDRAC_PASSWORD unless provided.
+        type: str
+        no_log: true
