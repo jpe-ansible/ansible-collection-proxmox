@@ -37,7 +37,8 @@ jobs:
       repository_test_requirements: requirements-ci.txt
       repository_test_command: |
         export ANSIBLE_ROLES_PATH="$PWD/roles"
-        ansible-playbook -i localhost, tests/site.yml
+        # The playbooks of tests/site.yml are independent: four run at a time.
+        awk '/import_playbook:/ {print "tests/" $2}' tests/site.yml | xargs -P 4 -n 1 ansible-playbook -i localhost,
         python -m pip install --disable-pip-version-check pytest
         python -m pytest -q tests
 
