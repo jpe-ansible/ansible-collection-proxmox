@@ -1,0 +1,87 @@
+---
+- name: "Resolve config-owner uid on {{ media_ct.key }}"
+  ansible.builtin.command:
+    cmd: "pct exec {{ media_ct.key }} -- id -u {{ media_cfg_mp.owner_user }}"
+  register: media_lxc_features_cfg_owner_uid
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: media_cfg_mp.owner_user is defined
+  tags:
+    - media_lxc_features
+
+- name: "Resolve config-owner gid on {{ media_ct.key }}"
+  ansible.builtin.command:
+    cmd: "pct exec {{ media_ct.key }} -- id -g {{ media_cfg_mp.owner_user }}"
+  register: media_lxc_features_cfg_owner_gid
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: media_cfg_mp.owner_user is defined
+  tags:
+    - media_lxc_features
+
+- name: "Normalize the in-container owner id on {{ media_ct.key }}"
+  ansible.builtin.set_fact:
+    media_lxc_features_cfg_in_uid: >-
+      {{ media_cfg_mp.owner_uid | default(media_lxc_features_cfg_owner_uid.stdout | default('')) | trim }}
+    media_lxc_features_cfg_in_gid: >-
+      {{ media_cfg_mp.owner_gid | default(media_lxc_features_cfg_owner_gid.stdout | default('')) | trim }}
+    media_lxc_features_cfg_resolved: >-
+      {{
+        (media_cfg_mp.owner_uid is defined and media_cfg_mp.owner_gid is defined)
+        or (
+          (media_lxc_features_cfg_owner_uid.rc | default(1)) == 0
+          and (media_lxc_features_cfg_owner_gid.rc | default(1)) == 0
+          and (media_lxc_features_cfg_owner_uid.stdout | default('') | length) > 0
+          and (media_lxc_features_cfg_owner_gid.stdout | default('') | length) > 0
+        )
+      }}
+  tags:
+    - media_lxc_features
+
+- name: "Stat the host config dataset on {{ media_ct.key }}"
+  ansible.builtin.stat:
+    path: "{{ media_cfg_mp.src }}"
+  register: media_lxc_features_cfg_owner_stat
+  tags:
+    - media_lxc_features
+
+- name: "Apply config-owner chown when resolved on {{ media_ct.key }}"
+  when:
+    - media_lxc_features_cfg_resolved | bool
+    - media_lxc_features_cfg_owner_stat.stat.exists | default(false)
+  tags:
+    - media_lxc_features
+  block:
+    - name: "Compute the mapped host owner on {{ media_ct.key }}"
+      ansible.builtin.set_fact:
+        media_lxc_features_cfg_host_uid: >-
+          {{ media_lxc_features_unpriv_base + (media_lxc_features_cfg_in_uid | int) }}
+        media_lxc_features_cfg_host_gid: >-
+          {{
+            (media_lxc_features_cfg_in_gid | int)
+            if (
+              (media_ct.value.data_idmap | default(false) | bool)
+              and (media_lxc_features_cfg_in_gid | int) == (media_lxc_features_data_gid | int)
+            )
+            else (media_lxc_features_unpriv_base + (media_lxc_features_cfg_in_gid | int))
+          }}
+
+    - name: "Chown the host config dataset to its mapped owner on {{ media_ct.key }}"
+      ansible.builtin.command:
+        cmd: >-
+          chown -R
+          {{ media_lxc_features_cfg_host_uid | int }}:{{ media_lxc_features_cfg_host_gid | int }}
+          "{{ media_cfg_mp.src }}"
+      when: >-
+        (media_lxc_features_cfg_owner_stat.stat.uid | default(-1)) != (media_lxc_features_cfg_host_uid | int)
+        or (media_lxc_features_cfg_owner_stat.stat.gid | default(-1)) != (media_lxc_features_cfg_host_gid | int)
+      changed_when: true
+
+    - name: "Ensure the config dataset is vzdump-readable on {{ media_ct.key }}"
+      ansible.builtin.file:
+        path: "{{ media_cfg_mp.src }}"
+        state: directory
+        recurse: true
+        mode: o+rX

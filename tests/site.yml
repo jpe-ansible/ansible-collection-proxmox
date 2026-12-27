@@ -28,3 +28,9 @@
 
 - name: Verify container GPU admission
   ansible.builtin.import_playbook: lxc_gpu_features/verify.yml
+
+- name: Verify media policies and access guards
+  ansible.builtin.import_playbook: media_lxc_features/verify.yml
+
+- name: Verify media mount reconciliation and ownership
+  ansible.builtin.import_playbook: media_lxc_features/verify_runtime.yml

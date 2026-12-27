@@ -1,0 +1,25 @@
+---
+- name: Check mount preflight before any slot changes
+  vars:
+    media_ct:
+      key: "{{ rejected.vmid }}"
+      value:
+        mounts:
+          - src: "{{ test_bin.path }}/{{ rejected.source | default('shared') }}"
+            dst: /config
+            owner_user: service
+  block:
+    - name: Inspect a protected mount or stopped guest
+      ansible.builtin.include_role:
+        name: media_lxc_features
+        tasks_from: mount_preflight
+
+    - name: Fail if preflight accepted the mount
+      ansible.builtin.fail:
+        msg: Unsafe mount passed preflight
+  rescue:
+    - name: Verify the intended guard fired
+      ansible.builtin.assert:
+        that: >-
+          rejected.reason in (ansible_failed_result.results | default([ansible_failed_result])
+          | selectattr('msg', 'defined') | map(attribute='msg') | join(' '))

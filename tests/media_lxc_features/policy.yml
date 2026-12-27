@@ -1,0 +1,44 @@
+---
+media_lxc_features_data_root: /srv/shared
+media_lxc_features_data_group: readers
+media_lxc_features_data_gid: 2400
+media_lxc_features_data_directories: [incoming/video, incoming/audio, library/video, library/audio, library/.recycle]
+media_lxc_features_service_vmids_from_tofu:
+  player: 101
+  interface: 102
+  transfer: 103
+  tunnel: 104
+  gallery: 105
+media_lxc_features_map:
+  player:
+    data_idmap: true
+    mounts:
+      - {src: /srv/shared, dst: /data}
+      - {src: /srv/config/player, dst: /config, owner_user: player}
+  interface:
+    keyctl: true
+    mounts:
+      - {src: /srv/config/interface, dst: /config, owner_uid: 1000, owner_gid: 1000}
+  transfer:
+    data_idmap: true
+    keyctl: true
+    tun: true
+    mounts:
+      - {src: /srv/shared, dst: /data}
+      - {src: /srv/config/transfer, dst: /config, owner_user: transfer}
+  tunnel:
+    keyctl: true
+    tun: true
+    mounts:
+      - {src: /srv/config/tunnel, dst: /config, owner_uid: 1000, owner_gid: 1000}
+  gallery:
+    data_idmap: false
+    keyctl: true
+    mounts:
+      - {src: /srv/config/gallery, dst: /config, owner_uid: 1000, owner_gid: 1000}
+      - {src: /srv/images/library, dst: /library}
+      - {src: /srv/images/cache, dst: /cache}
+      - {src: /srv/import, dst: /import, ro: true}
+  absent:
+    mounts:
+      - {src: /srv/config/absent, dst: /config, owner_user: player}

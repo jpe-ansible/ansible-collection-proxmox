@@ -9,6 +9,7 @@ description: Configure and upgrade Proxmox VE nodes.
 license:
   - Apache-2.0
 dependencies:
+  ansible.posix: ">=2.2.2"
   community.general: ">=10.0.0"
   community.hashi_vault: ">=7.1.0"
 tags:

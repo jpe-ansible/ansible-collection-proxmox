@@ -1,0 +1,90 @@
+---
+- name: Exercise mount and ownership changes with stand-in container commands
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_virtualization_type: fixture
+    media_lxc_features_service_vmids_from_tofu: {drift: 101, current: 102, missing: 106}
+    media_lxc_features_map:
+      drift: &policy
+        mounts:
+          - {src: "{{ test_bin.path }}/shared", dst: /data}
+          - {src: "{{ test_bin.path }}/shared", dst: /import, ro: true}
+        keyctl: true
+      current: *policy
+      missing:
+        mounts:
+          - {src: "{{ test_bin.path }}/missing", dst: /data}
+  environment:
+    PATH: "{{ test_bin.path | default('/usr/bin') }}:/usr/bin:/bin"
+  tasks:
+    - name: Create a scratch directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Exercise live configuration decisions
+      block:
+        - name: Create an empty host directory
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}/shared"
+            state: directory
+            mode: "0700"
+
+        - name: Provide isolated container responses and capture every write
+          ansible.builtin.include_tasks: ../tasks/stand_ins.yml
+          vars:
+            test_commands:
+              chown: echo "$*" >> "{{ test_bin.path }}/owners"
+              pct: |-
+                case "$1 $2" in
+                  'list ') printf '101 running\n102 running\n106 stopped\n' ;;
+                  'config 101') printf 'features: nesting=1\nmp0: {{ test_bin.path }}/shared,mp=/data\nmp2: /srv/old,mp=/old\n' ;;
+                  'config 102')
+                    printf 'features: nesting=1,keyctl=1\nmp0: {{ test_bin.path }}/shared,mp=/data\nmp1: {{ test_bin.path }}/shared,mp=/import,ro=1\n' ;;
+                  'config 103') echo 'mp0: pool:subvol-103-disk-0,mp=/data' ;;
+                  'config 104'|'config 105'|'config 106') exit 0 ;;
+                  'status 104') echo 'status: stopped' ;;
+                  'status 101') echo 'status: running' ;;
+                  set*|reboot*|start*) echo "$*" >> "{{ test_bin.path }}/writes" ;;
+                  *) exit 2 ;;
+                esac
+
+        - name: Run the role with one stale bind and a missing source
+          ansible.builtin.include_role:
+            name: media_lxc_features
+
+        - name: Apply queued restarts
+          ansible.builtin.meta: flush_handlers
+
+        - name: Verify preflight stops before mounting or seeding
+          ansible.builtin.include_tasks: refuse_mount.yml
+          loop:
+            - {vmid: "103", reason: managed volume}
+            - {vmid: "104", reason: not running}
+            - {vmid: "105", reason: non-directory, source: pct}
+          loop_control:
+            loop_var: rejected
+
+        - name: Verify only the drifted container changed and nesting survived
+          ansible.builtin.assert:
+            that:
+              - >-
+                lookup('ansible.builtin.file', test_bin.path ~ '/writes').splitlines() ==
+                ['set 101 --mp1 ' ~ test_bin.path ~ '/shared,mp=/import,ro=1', 'set 101 --delete mp2',
+                 'set 101 --features keyctl=1,nesting=1', 'reboot 101']
+
+        - name: Check shared and ordinary group mapping through the ownership task
+          ansible.builtin.include_tasks: verify_owner.yml
+          loop:
+            - {data_idmap: true, gid: 2400, expected: 2400}
+            - {data_idmap: true, gid: 991, expected: 100991}
+            - {data_idmap: false, gid: 1000, expected: 101000}
+          loop_control:
+            loop_var: owner
+      always:
+        - name: Remove the scratch directory
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent
