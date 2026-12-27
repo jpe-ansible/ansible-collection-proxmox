@@ -1,0 +1,45 @@
+---
+- name: Assert grow-only outcomes and side effects
+  ansible.builtin.assert:
+    that:
+      - "(lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'grow') | map(attribute='status') | first) == 'grown'"
+      - "(lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'equal') | map(attribute='status') | first) == 'kept'"
+      - "(lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'smaller') | map(attribute='status') | first) == 'refused'"
+      - "(lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'path-mismatch') | map(attribute='status') | first) == 'refused'"
+      - "(lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'insufficient') | map(attribute='status') | first) == 'refused'"
+      - >-
+        'free=10737418240 B' in (lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'insufficient')
+        | map(attribute='reason') | first)
+      - >-
+        'growth=1073741824 B' in (lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'insufficient')
+        | map(attribute='reason') | first)
+      - >-
+        'margin=10737418240 B' in (lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'insufficient')
+        | map(attribute='reason') | first)
+      - >-
+        'declared=2147483648 B' in (lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'insufficient')
+        | map(attribute='reason') | first)
+      - >-
+        'live=1073741824 B' in (lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'insufficient')
+        | map(attribute='reason') | first)
+      - >-
+        'declared=536870912 B' in (lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'smaller')
+        | map(attribute='reason') | first)
+      - >-
+        'live=1073741824 B' in (lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'smaller')
+        | map(attribute='reason') | first)
+      - "(lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'volume-mismatch') | map(attribute='status') | first) == 'refused'"
+      - "(lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'locked') | map(attribute='status') | first) == 'refused'"
+      - "(lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'migrating') | map(attribute='status') | first) == 'refused'"
+      - "'resize 101 mp0 2G --digest fixture-digest' in lxc_storage_mount_sizes_resize_commands"
+      - "lxc_storage_mount_sizes_resize_commands.splitlines() | length == 1"
+      - "'config 106' not in lxc_storage_mount_sizes_pct_commands"
+      - "'storage/bulk/status' in lxc_storage_mount_sizes_pvesh_commands"
+      - "'storage/tight/status' in lxc_storage_mount_sizes_pvesh_commands"
+    fail_msg: |
+      The storage mount reconcile did not match the fixtures.
+      Outcomes: {{ lxc_storage_mount_sizes_outcomes }}
+      Resize commands: {{ lxc_storage_mount_sizes_resize_commands }}
+    success_msg: "PASS: only a matching, strictly larger mount with sufficient capacity was resized"
+    quiet: false
+  when: lxc_storage_mount_sizes_contract_mode == 'normal'
