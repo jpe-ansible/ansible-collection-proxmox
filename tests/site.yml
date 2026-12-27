@@ -20,6 +20,9 @@
 - name: Verify routine quorum headroom
   ansible.builtin.import_playbook: quorum_guard.yml
 
+- name: Verify host networking and refusal cases
+  ansible.builtin.import_playbook: pve_host_network.yml
+
 - name: Verify container_start contracts
   ansible.builtin.import_playbook: container_start_contract.yml
 

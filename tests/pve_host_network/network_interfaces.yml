@@ -1,0 +1,7 @@
+---
+pve_host_network_extra_interfaces:
+  - name: example0
+    address: first/30
+  - name: "{{ pve_host_network_corosync_link1_interface }}"
+    address: "{{ pve_host_network_corosync_link1_address }}"
+    comment: optional link

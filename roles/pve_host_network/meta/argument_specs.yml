@@ -1,0 +1,71 @@
+---
+argument_specs:
+  main:
+    short_description: Check management routing and stage a MAC-pinned uplink
+    description: Check the default route, optionally stage the management bridge and maintain extra routed interfaces.
+    options:
+      pve_host_network_enforce:
+        description: Stage the pinned link and management bridge together.
+        type: bool
+        default: false
+      pve_host_network_fail_on_drift:
+        description: Fail detection when the default route leaves through another interface.
+        type: bool
+        default: true
+      pve_host_network_bridge:
+        description: Untagged management bridge.
+        type: str
+        default: vmbr0
+      pve_host_network_uplink:
+        description: Stable physical uplink name in nicN form.
+        type: str
+        default: nic0
+      pve_host_network_uplink_mac:
+        description: Permanent Ethernet MAC required for enforcement.
+        type: str
+        default: ""
+      pve_host_network_vlan_aware:
+        description: Enable VLAN filtering on the bridge.
+        type: bool
+        default: true
+      pve_host_network_vids:
+        description: Allowed VLAN IDs when filtering is enabled.
+        type: str
+        default: "2-4094"
+      pve_host_network_address:
+        description: Management address with prefix, otherwise read from the default interface.
+        type: str
+        default: ""
+      pve_host_network_gateway:
+        description: Management gateway, otherwise use the gathered default gateway.
+        type: str
+        default: ""
+      pve_host_network_extra_interfaces:
+        description: Additional routed interfaces. An empty list removes the managed include.
+        type: list
+        elements: dict
+        default: []
+        options: &interface_options
+          name:
+            description: Interface distinct from both managed names.
+            type: str
+          address:
+            description: Routed address with a prefix length.
+            type: str
+          comment:
+            description: Optional comment above the entry.
+            type: str
+      pve_host_network_corosync_link1_interface:
+        description: Optional second Corosync interface for use in an extra interface declaration.
+        type: str
+        default: ""
+      pve_host_network_corosync_link1_address:
+        description: Optional second Corosync address with prefix.
+        type: str
+        default: ""
+      pve_host_network_private_extra_interfaces:
+        description: Caller-owned list that inventory can assign to the extra interfaces input.
+        type: list
+        elements: dict
+        default: []
+        options: *interface_options

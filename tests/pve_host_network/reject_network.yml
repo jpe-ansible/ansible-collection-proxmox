@@ -1,0 +1,31 @@
+---
+- name: Require the expected host network refusal
+  block:
+    - name: Preview the invalid declaration
+      ansible.builtin.include_role:
+        name: pve_host_network
+        apply:
+          check_mode: true
+      vars:
+        ansible_facts:
+          default_ipv4:
+            interface: "{{ network_case.interface | default('') }}"
+        pve_host_network_enforce: "{{ network_case.enforce | default(true) }}"
+        pve_host_network_bridge: "{{ network_case.bridge | default('vmbr0') }}"
+        pve_host_network_uplink: "{{ network_case.uplink | default('nic0') }}"
+        pve_host_network_uplink_mac: "{{ network_case.mac | default(network_fixture_mac) }}"
+        pve_host_network_address: "{{ network_case.address | default('management/24') }}"
+        pve_host_network_gateway: "{{ network_case.gateway | default('router') }}"
+        pve_host_network_extra_interfaces: "{{ network_case.extra | default([]) }}"
+
+    - name: Reject acceptance of the invalid network configuration
+      ansible.builtin.fail:
+        msg: The role accepted an invalid configuration.
+  rescue:
+    - name: Require the intended gate to have fired
+      ansible.builtin.assert:
+        that: >-
+          ansible_failed_task.name == network_case.guard or
+          (network_case.extra | default([]) == ['invalid'] and
+           ansible_failed_task.action == 'ansible.builtin.validate_argument_spec' and
+           'pve_host_network_extra_interfaces' in ansible_failed_result.msg)

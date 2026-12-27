@@ -1,0 +1,78 @@
+---
+- name: Verify host network guards and extra interfaces
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    network_templates: "{{ playbook_dir }}/../roles/pve_host_network/templates"
+    network_fixture_mac: "{{ (['02'] * 6) | join(':') }}"
+    network_identity_guard: Require a pinned uplink identity
+    network_route_guard: Require the management address and gateway before writing files
+    network_extra_guard: Validate extra routed interface declarations
+  tasks:
+    - name: Exercise each refusal without applying network changes
+      ansible.builtin.include_tasks: pve_host_network/reject_network.yml
+      loop_control:
+        loop_var: network_case
+      loop:
+        - {enforce: false, interface: tagged, guard: Fail when the management address is not on the untagged bridge}
+        - {mac: "", guard: "{{ network_identity_guard }}"}
+        - {mac: invalid, guard: "{{ network_identity_guard }}"}
+        - {uplink: other, guard: "{{ network_identity_guard }}"}
+        - {bridge: "", guard: "{{ network_identity_guard }}"}
+        - {bridge: nic0, guard: "{{ network_identity_guard }}"}
+        - {address: "", guard: "{{ network_route_guard }}"}
+        - {gateway: "", guard: "{{ network_route_guard }}"}
+        - {extra: [invalid], guard: "{{ network_extra_guard }}"}
+        - {extra: [{name: nic0, address: routed/30}], guard: "{{ network_extra_guard }}"}
+        - {extra: [{name: vmbr0, address: routed/30}], guard: "{{ network_extra_guard }}"}
+        - {extra: [{address: routed/30}], guard: "{{ network_extra_guard }}"}
+        - {extra: [{name: extra}], guard: "{{ network_extra_guard }}"}
+        - {extra: [{name: extra, address: routed}], guard: "{{ network_extra_guard }}"}
+
+    - name: Check empty optional values without changing files
+      ansible.builtin.include_role:
+        name: pve_host_network
+        public: true
+        apply:
+          check_mode: true
+      vars:
+        pve_host_network_extra_interfaces:
+          - name: "{{ pve_host_network_corosync_link1_interface }}"
+            address: "{{ pve_host_network_corosync_link1_address }}"
+
+    - name: Require neutral defaults and no empty interface stanza
+      ansible.builtin.assert:
+        that:
+          - not pve_host_network_enforce
+          - pve_host_network_corosync_link1_interface == ''
+          - pve_host_network_corosync_link1_address == ''
+          - pve_host_network_private_extra_interfaces == []
+          - lookup('ansible.builtin.template', network_templates ~ '/extra-interfaces.j2') | default('', true) | trim == ''
+      vars:
+        pve_host_network_extra_interfaces: [{name: "", address: ""}]
+
+    - name: Load the combined interface declaration
+      ansible.builtin.include_vars:
+        file: pve_host_network/network_interfaces.yml
+        name: network_fixture
+
+    - name: Require both interface and address pairs in the rendered include
+      ansible.builtin.assert:
+        that:
+          - pve_host_network_extra_interfaces == network_expected
+          - >-
+            ('auto ' ~ item.name ~ '\niface ' ~ item.name ~ ' inet static\n    address ' ~ item.address)
+            in network_rendered
+          - "'# optional link' in network_rendered"
+      vars:
+        pve_host_network_corosync_link1_interface: example1
+        pve_host_network_corosync_link1_address: second/30
+        pve_host_network_extra_interfaces: "{{ network_fixture.pve_host_network_extra_interfaces }}"
+        network_rendered: "{{ lookup('ansible.builtin.template', network_templates ~ '/extra-interfaces.j2') }}"
+        network_expected:
+          - {name: example0, address: first/30}
+          - {name: example1, address: second/30, comment: optional link}
+      loop: "{{ network_expected }}"

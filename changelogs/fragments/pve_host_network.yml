@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.pve_host_network - detect management route drift, stage pinned bridge configuration and manage extra routed interfaces.
