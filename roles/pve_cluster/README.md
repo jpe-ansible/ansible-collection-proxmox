@@ -51,12 +51,10 @@ without `two_node` or `expected_votes` overrides.
 
 Install the pinned `community.proxmox` collection, `proxmoxer` and `requests`
 where the modules run. Point `pve_cluster_api_host` at the member being
-configured. It defaults to `PROXMOX_VE_HOSTNAME` or that member's connection
-address. `pve_cluster_api_user` defaults to `PROXMOX_VE_USERNAME` or `root@pam`.
-Supply `pve_cluster_api_token_id` and `pve_cluster_api_token_secret` together
-through protected variables or the corresponding `PROXMOX_VE_TOKEN_ID` and
-`PROXMOX_VE_TOKEN_SECRET` settings. `pve_cluster_api_validate_certs` defaults
-to true unless `PROXMOX_VE_INSECURE` is enabled.
+configured. It defaults to that member's connection address, and
+`pve_cluster_api_user` defaults to `root@pam`. Supply `pve_cluster_api_token_id`
+and `pve_cluster_api_token_secret` together through protected variables.
+`pve_cluster_api_validate_certs` defaults to true.
 
 For a new join, the module also needs the primary password. Supply
 `master_api_password` through protected module defaults for

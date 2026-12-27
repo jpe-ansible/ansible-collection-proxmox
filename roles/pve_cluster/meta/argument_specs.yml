@@ -43,18 +43,22 @@ argument_specs:
         type: str
         default: ""
       pve_cluster_api_host:
-        description: Member API endpoint. Defaults to PROXMOX_VE_HOSTNAME or the member's connection address.
+        description: Member API endpoint. Defaults to the member's connection address.
         type: str
       pve_cluster_api_user:
-        description: API user. Defaults to PROXMOX_VE_USERNAME or root@pam.
+        description: API user.
         type: str
+        default: root@pam
       pve_cluster_api_token_id:
-        description: API token identifier, read from PROXMOX_VE_TOKEN_ID when set.
+        description: API token identifier.
         type: str
+        default: ""
       pve_cluster_api_token_secret:
-        description: API token secret, read from PROXMOX_VE_TOKEN_SECRET when set.
+        description: API token secret.
         type: str
+        default: ""
         no_log: true
       pve_cluster_api_validate_certs:
-        description: Verify API certificates unless PROXMOX_VE_INSECURE explicitly disables verification.
+        description: Verify API certificates.
         type: bool
+        default: true

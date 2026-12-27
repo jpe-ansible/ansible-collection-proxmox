@@ -11,8 +11,8 @@ pve_cluster_link1: ""
 pve_cluster_master_ip: "{{ hostvars[pve_cluster_primary_host].ansible_host | default('') }}"
 pve_cluster_fingerprint: ""
 
-pve_cluster_api_host: "{{ lookup('ansible.builtin.env', 'PROXMOX_VE_HOSTNAME') | default(ansible_host | default(''), true) }}"
-pve_cluster_api_user: "{{ lookup('ansible.builtin.env', 'PROXMOX_VE_USERNAME') | default('root@pam', true) }}"
-pve_cluster_api_token_id: "{{ lookup('ansible.builtin.env', 'PROXMOX_VE_TOKEN_ID') | default('', true) }}"
-pve_cluster_api_token_secret: "{{ lookup('ansible.builtin.env', 'PROXMOX_VE_TOKEN_SECRET') | default('', true) }}"
-pve_cluster_api_validate_certs: "{{ lookup('ansible.builtin.env', 'PROXMOX_VE_INSECURE') | default('false', true) | bool | ternary(false, true) }}"
+pve_cluster_api_host: "{{ ansible_host | default('') }}"
+pve_cluster_api_user: root@pam
+pve_cluster_api_token_id: ""
+pve_cluster_api_token_secret: ""
+pve_cluster_api_validate_certs: true
