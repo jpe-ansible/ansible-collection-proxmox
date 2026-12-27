@@ -60,11 +60,11 @@ class GpuSample(unittest.TestCase):
         self.assertIn("gpu_temp_limit_c=92", events)
 
     def test_no_headroom_fails_limit(self) -> None:
-        rc, _ = self.sample(TLIMIT, headroom="0")
+        rc = self.sample(TLIMIT, headroom="0")[0]
         self.assertEqual(rc, 1)
 
     def test_unreadable_headroom_is_unavailable(self) -> None:
-        rc, _ = self.sample(TLIMIT, headroom="[N/A]")
+        rc = self.sample(TLIMIT, headroom="[N/A]")[0]
         self.assertEqual(rc, 2)
 
 

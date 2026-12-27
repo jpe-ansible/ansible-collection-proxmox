@@ -45,11 +45,11 @@ class NvmeSample(unittest.TestCase):
         self.assertIn("nvme_temp_c=41", events)
 
     def test_critical_warning_fails(self) -> None:
-        rc, _ = self.sample('{"critical_warning":4,"temperature":320}')
+        rc = self.sample('{"critical_warning":4,"temperature":320}')[0]
         self.assertEqual(rc, 1)
 
     def test_missing_fields_are_unavailable(self) -> None:
-        rc, _ = self.sample("{}")
+        rc = self.sample("{}")[0]
         self.assertEqual(rc, 2)
 
 
