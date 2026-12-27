@@ -8,12 +8,11 @@ from typing import Callable
 
 import pytest
 
-from oci_app_upgrade_rescue_harness import (
-    assert_no_volume_destruction,
-    oci_command_log,
-    oci_http,
-    run_oci_app_upgrade,
-)
+pytest.register_assert_rewrite("oci_app_upgrade_rescue_harness")
+
+from oci_app_upgrade_rescue_harness import assert_no_volume_destruction
+
+pytest_plugins = ["oci_app_upgrade_rescue_harness"]
 
 
 @pytest.mark.parametrize(
@@ -21,12 +20,13 @@ from oci_app_upgrade_rescue_harness import (
     [
         ("pct create 990000", False),
         ("pct create 123", True),
+        ("pct destroy 123", True),
         ("pct move-volume 123", False),
         ("pct move-volume 990000", True),
         ("/health", True),
         ("pct shutdown 123", False),
     ],
-    ids=("holder-create", "ct-create", "move-out", "move-back", "health", "shutdown"),
+    ids=("holder-create", "ct-create", "ct-destroy", "move-out", "move-back", "health", "shutdown"),
 )
 def test_apply_failures_notify_and_restore_state(
     oci_command_log: Path,

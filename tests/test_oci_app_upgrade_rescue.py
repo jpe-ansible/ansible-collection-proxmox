@@ -9,15 +9,16 @@ from typing import Callable
 
 import pytest
 
+pytest.register_assert_rewrite("oci_app_upgrade_rescue_harness")
+
 from oci_app_upgrade_rescue_harness import (
     MUTATING_COMMANDS,
     PROXMOX_HOST,
     assert_no_volume_destruction,
     assert_ordered_calls,
-    oci_command_log,
-    oci_http,
-    run_oci_app_upgrade,
 )
+
+pytest_plugins = ["oci_app_upgrade_rescue_harness"]
 
 
 @pytest.mark.parametrize(
@@ -91,9 +92,9 @@ def test_apply_happy_path_swaps_image_and_restores_membership(
     assert recreate[recreate.index("--env") + 1] == "TEST=fixture-value"
     rootfs = recreate[recreate.index("--rootfs") + 1]
     assert rootfs == "local-lvm:8,acl=1,mountoptions=noatime", recreate
-    requests = [(method, path) for method, path, _ in oci_http.requests]
+    requests = [(method, path) for method, path, *body in oci_http.requests]
     assert ("GET", "/health") in requests, requests
-    assert not any(method == "POST" for method, _ in requests), requests
+    assert not any(method == "POST" for method, path in requests), requests
     assert_no_volume_destruction(oci_command_log, logged_argv)
 
 

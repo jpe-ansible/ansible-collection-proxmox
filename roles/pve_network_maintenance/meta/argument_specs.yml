@@ -26,7 +26,7 @@ argument_specs:
         type: path
         default: /var/lib/pve-network-maintenance
       pve_network_maintenance_state_file:
-        description: File recording the paused backup job IDs across invocations.
+        description: File that keeps the paused backup jobs between runs.
         type: path
         default: "{{ pve_network_maintenance_state_dir }}/state.json"
       pve_network_maintenance_state_owner:
