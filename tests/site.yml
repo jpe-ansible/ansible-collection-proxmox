@@ -40,3 +40,6 @@
 
 - name: Verify snapshot creation and refusals
   ansible.builtin.import_playbook: pve_snapshot.yml
+
+- name: Verify repository template selection
+  ansible.builtin.import_playbook: pve_repositories.yml

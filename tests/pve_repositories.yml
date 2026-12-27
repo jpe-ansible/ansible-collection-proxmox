@@ -1,0 +1,56 @@
+---
+- name: Verify optional appliance downloads
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    ct_template_from_tofu: present
+  tasks:
+    - name: Leave repositories alone when disabled
+      ansible.builtin.include_role:
+        name: pve_repositories
+      vars:
+        pve_repositories_manage: false
+        pve_repositories_ct_templates: [missing]
+
+    - name: Create a directory for the appliance stand-in
+      ansible.builtin.tempfile:
+        state: directory
+      register: repository_bin
+
+    - name: Verify the template selection
+      environment:
+        PATH: "{{ repository_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Record appliance commands
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_bin: "{{ repository_bin }}"
+            test_commands:
+              pveam: |
+                echo "$*" >> "{{ repository_bin.path }}/calls"
+                echo local:vztmpl/present
+
+        - name: Ensure a cached template and one missing template
+          ansible.builtin.include_role:
+            name: pve_repositories
+            tasks_from: ct_templates
+          vars:
+            pve_repositories_ct_templates: [present, missing]
+
+        - name: Ensure an already cached template
+          ansible.builtin.include_role:
+            name: pve_repositories
+            tasks_from: ct_templates
+
+        - name: Require exactly one refresh and one download
+          ansible.builtin.assert:
+            that: >-
+              lookup('ansible.builtin.file', repository_bin.path ~ '/calls').splitlines() ==
+              ['list local', 'update', 'download local missing', 'list local']
+      always:
+        - name: Remove the appliance stand-in
+          ansible.builtin.file:
+            path: "{{ repository_bin.path }}"
+            state: absent
