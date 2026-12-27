@@ -11,7 +11,7 @@ TASKS = Path(__file__).resolve().parents[2] / "roles/llm_model_store_seed/tasks/
 SPEC = next(
     task["vars"]["protected_pct_set_value"]
     for task in yaml.safe_load(TASKS.read_text())
-    if task.get("ansible.builtin.include_role", {}).get("name") == "jacobpevans.proxmox.protected_pct_set"
+    if task.get("ansible.builtin.include_role", {}).get("name") == "protected_pct_set"
 )
 
 
