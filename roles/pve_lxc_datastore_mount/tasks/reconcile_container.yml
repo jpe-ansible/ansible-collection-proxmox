@@ -114,7 +114,7 @@
 
 - name: Set the datastore bind mount through the protected pct wrapper
   ansible.builtin.include_role:
-    name: jacobpevans.proxmox.protected_pct_set
+    name: protected_pct_set
     apply:
       tags:
         - pve_lxc_datastore_mount
@@ -130,7 +130,7 @@
 
 - name: Set the CPU weight through the protected pct wrapper
   ansible.builtin.include_role:
-    name: jacobpevans.proxmox.protected_pct_set
+    name: protected_pct_set
     apply:
       tags:
         - pve_lxc_datastore_mount

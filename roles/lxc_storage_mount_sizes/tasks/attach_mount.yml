@@ -1,7 +1,7 @@
 ---
 - name: Attach the declared storage volume at its free mp index
   ansible.builtin.include_role:
-    name: jacobpevans.proxmox.protected_pct_set
+    name: protected_pct_set
     apply:
       tags:
         - lxc_storage_mount_sizes

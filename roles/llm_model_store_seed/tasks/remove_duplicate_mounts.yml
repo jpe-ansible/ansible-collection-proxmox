@@ -62,7 +62,7 @@
 
 - name: Detach each surplus entry (pct set --delete)
   ansible.builtin.include_role:
-    name: jacobpevans.proxmox.protected_pct_set
+    name: protected_pct_set
     apply:
       tags:
         - llm_model_store_seed
@@ -171,7 +171,7 @@
 
 - name: Destroy each detached volume (pct set --delete unusedN)
   ansible.builtin.include_role:
-    name: jacobpevans.proxmox.protected_pct_set
+    name: protected_pct_set
     apply:
       tags:
         - llm_model_store_seed

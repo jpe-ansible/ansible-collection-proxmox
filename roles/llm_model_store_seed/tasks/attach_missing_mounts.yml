@@ -71,7 +71,7 @@
 
 - name: Attach each missing models mount (pct set)
   ansible.builtin.include_role:
-    name: jacobpevans.proxmox.protected_pct_set
+    name: protected_pct_set
     apply:
       tags:
         - llm_model_store_seed

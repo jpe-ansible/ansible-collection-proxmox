@@ -12,7 +12,7 @@
 
 - name: Set backup=1 on each unflagged mount point
   ansible.builtin.include_role:
-    name: jacobpevans.proxmox.protected_pct_set
+    name: protected_pct_set
     apply:
       tags:
         - pve_backup_jobs
