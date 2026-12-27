@@ -11,6 +11,12 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [hardware_facts](roles/hardware_facts/README.md) | Reports the board, CPU, memory, PCI, drives and power supplies of a node |
 | [pve_disk_inventory](roles/pve_disk_inventory/README.md) | Reads physical drives and optionally publishes a combined inventory |
 | [protected_pct_set](roles/protected_pct_set/README.md) | Runs one `pct set` and keeps the protection of the container |
+| [container_start](roles/container_start/README.md) | Start approved LXC services on their live nodes |
+| [guest_power](roles/guest_power/README.md) | Control power for one guest or a selected node |
+| [pve_bulk_data_compare](roles/pve_bulk_data_compare/README.md) | Compare frozen ZFS datasets and restore readonly properties |
+| [pve_guest_evacuation](roles/pve_guest_evacuation/README.md) | Archive a stopped guest and verify the backup |
+| [pve_guest_evacuation_restore](roles/pve_guest_evacuation_restore/README.md) | Restore one verified guest archive to explicit storage |
+| [pve_guest_evacuation_lxc_managed_volumes](roles/pve_guest_evacuation_lxc_managed_volumes/README.md) | Transfer and verify stopped LXC managed volumes |
 | [upgrade](roles/upgrade/README.md) | Upgrades one node: gates, snapshot, packages, restart, after checks |
 | [zfs_pools](roles/zfs_pools/README.md) | Reconciles ZFS datasets, exports and storage registrations |
 | [pve_notifications](roles/pve_notifications/README.md) | Manages one ntfy webhook and adds missing matchers |

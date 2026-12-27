@@ -1,0 +1,20 @@
+---
+- name: Check the archive resource gate
+  block:
+    - name: Evaluate the recorded configuration
+      ansible.builtin.include_role:
+        name: pve_guest_evacuation
+        tasks_from: resource_gates
+      vars:
+        pve_guest_evacuation_guest_type: "{{ test_resource.type }}"
+        pve_guest_evacuation_config: "{{ test_resource.config }}"
+
+    - name: Reject acceptance of an external resource
+      ansible.builtin.fail:
+        msg: External resource passed preflight.
+  rescue:
+    - name: Require a resource refusal
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.name == 'Reject unsupported external guest resources'
+          - ansible_failed_result.assertion is defined

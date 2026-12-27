@@ -1,0 +1,92 @@
+---
+argument_specs:
+  main:
+    short_description: Transfer and verify stopped LXC managed volumes
+    description: Copy managed LXC volumes and resume verification from matching failure evidence.
+    options:
+      pve_guest_evacuation_lxc_managed_volumes_enabled:
+        description: Enable a stopped-source transfer of managed LXC mountpoints.
+        type: bool
+        default: false
+      pve_guest_evacuation_lxc_managed_volumes_source_node:
+        description: Source inventory key required when enabled.
+        type: str
+      pve_guest_evacuation_lxc_managed_volumes_target_node:
+        description: Distinct destination inventory key required when enabled.
+        type: str
+      pve_guest_evacuation_lxc_managed_volumes_staging_host:
+        description: Inventory key of the host holding the evidence records.
+        type: str
+      pve_guest_evacuation_lxc_managed_volumes_evidence_dir:
+        description: Absolute directory for evidence on the staging host.
+        type: path
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_run_id:
+        description: Unique identifier for this operation.
+        type: str
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_archive_run_id:
+        description: Run identifier from the verified archive.
+        type: str
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_expected_vmid:
+        description: Guest identifier recorded in the archive.
+        type: int
+      pve_guest_evacuation_lxc_managed_volumes_expected_config_digest:
+        description: Original source configuration digest.
+        type: str
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_expected_archive_sha256:
+        description: SHA-256 of the verified compressed archive.
+        type: str
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_target_storage:
+        description: Explicit destination storage identifier.
+        type: str
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_archive_evidence_path:
+        description: Verified archive record derived from directory, archive run ID and VMID.
+        type: path
+      pve_guest_evacuation_lxc_managed_volumes_result_evidence_path:
+        description: New result record derived from directory, run ID and VMID.
+        type: path
+      pve_guest_evacuation_lxc_managed_volumes_restore_run_id:
+        description: Pending managed-mount restore run identifier.
+        type: str
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_resume_from_run_id:
+        description: Previous transfer run that failed during source manifest generation.
+        type: str
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_resume_evidence_sha256:
+        description: Required failed-run evidence SHA-256 for resume.
+        type: str
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_source_pve_node:
+        description: Source API name derived from its proxmox_node_name or inventory key.
+        type: str
+      pve_guest_evacuation_lxc_managed_volumes_target_pve_node:
+        description: Target API name derived from its proxmox_node_name or inventory key.
+        type: str
+      pve_guest_evacuation_lxc_managed_volumes_target_rsync_host:
+        description: Destination inventory endpoint or verified canonical name.
+        type: str
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_target_rsync_canonical_fqdn:
+        description: Explicit canonical name for an alternative endpoint sharing an IPv4 address.
+        type: str
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_rsync_identity_file:
+        description: Protected source SSH identity under the root home directory.
+        type: path
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_rsync_known_hosts_file:
+        description: Protected source file holding the reviewed target host key.
+        type: path
+        default: ""
+      pve_guest_evacuation_lxc_managed_volumes_restore_evidence_path:
+        description: Pending restore record derived from directory, restore run ID and VMID.
+        type: path
+      pve_guest_evacuation_lxc_managed_volumes_resume_evidence_path:
+        description: Failed transfer record derived from directory, previous run ID and VMID.
+        type: path

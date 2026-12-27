@@ -1,0 +1,67 @@
+---
+argument_specs:
+  main:
+    short_description: Compare frozen ZFS datasets and restore readonly properties
+    description: Compare frozen datasets and publish classified differences.
+    options:
+      pve_bulk_data_compare_enabled:
+        description: Freeze and compare the datasets.
+        type: bool
+        default: false
+      pve_bulk_data_compare_source_node:
+        description: Source inventory key required when enabled.
+        type: str
+      pve_bulk_data_compare_target_node:
+        description: Distinct target inventory key required when enabled.
+        type: str
+      pve_bulk_data_compare_evidence_host:
+        description: Inventory key of the host holding evidence.
+        type: str
+      pve_bulk_data_compare_run_id:
+        description: Unique identifier for this comparison.
+        type: str
+        default: ""
+      pve_bulk_data_compare_evidence_dir:
+        description: Root-only output directory on the evidence host.
+        type: path
+        default: ""
+      pve_bulk_data_compare_source_manifest_dir:
+        description: Shared manifest directory on the source.
+        type: path
+        default: ""
+      pve_bulk_data_compare_target_manifest_dir:
+        description: Shared manifest directory on the target.
+        type: path
+        default: ""
+      pve_bulk_data_compare_evidence_manifest_dir:
+        description: Local view of the manifests on the evidence host.
+        type: path
+        default: ""
+      pve_bulk_data_compare_manifest_export:
+        description: Expected mount source for both manifest directories.
+        type: str
+        default: ""
+      pve_bulk_data_compare_source_dataset:
+        description: Source ZFS dataset.
+        type: str
+        default: ""
+      pve_bulk_data_compare_target_dataset:
+        description: Target ZFS dataset.
+        type: str
+        default: ""
+      pve_bulk_data_compare_source_path:
+        description: Root of the source data.
+        type: path
+        default: ""
+      pve_bulk_data_compare_target_path:
+        description: Root of the target data.
+        type: path
+        default: ""
+      pve_bulk_data_compare_media_writer_cts:
+        description: Writer VMIDs that must be stopped before comparison.
+        type: list
+        elements: int
+      pve_bulk_data_compare_no_media_writer_cts:
+        description: Acknowledge that an explicitly empty writer list is intentional.
+        type: bool
+        default: false

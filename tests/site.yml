@@ -31,3 +31,21 @@
 
 - name: Verify ZFS protection and registration
   ansible.builtin.import_playbook: zfs_pools.yml
+
+- name: Verify container_start contracts
+  ansible.builtin.import_playbook: container_start_contract.yml
+
+- name: Verify guest_power contracts
+  ansible.builtin.import_playbook: guest_power_contract.yml
+
+- name: Verify pve_bulk_data_compare contracts
+  ansible.builtin.import_playbook: pve_bulk_data_compare.yml
+
+- name: Verify pve_guest_evacuation contracts
+  ansible.builtin.import_playbook: pve_guest_evacuation.yml
+
+- name: Verify pve_guest_evacuation_restore contracts
+  ansible.builtin.import_playbook: pve_guest_evacuation_restore.yml
+
+- name: Verify pve_guest_evacuation_lxc_managed_volumes contracts
+  ansible.builtin.import_playbook: pve_guest_evacuation_lxc_managed_volumes.yml

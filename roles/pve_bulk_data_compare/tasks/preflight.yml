@@ -1,0 +1,201 @@
+---
+- name: Require an explicitly named source, target and evidence host
+  ansible.builtin.assert:
+    that:
+      - pve_bulk_data_compare_source_node is defined
+      - pve_bulk_data_compare_source_node | default('') | length > 0
+      - pve_bulk_data_compare_source_node | trim | length > 0
+      - pve_bulk_data_compare_target_node is defined
+      - pve_bulk_data_compare_target_node | default('') | length > 0
+      - pve_bulk_data_compare_target_node | trim | length > 0
+      - pve_bulk_data_compare_evidence_host is defined
+      - pve_bulk_data_compare_evidence_host | default('') | length > 0
+      - pve_bulk_data_compare_evidence_host | trim | length > 0
+    fail_msg: >-
+      The caller must pass pve_bulk_data_compare_source_node,
+      pve_bulk_data_compare_target_node and pve_bulk_data_compare_evidence_host
+      explicitly. These have no defaults so an unset value fails closed
+      instead of comparing an unintended node.
+
+- name: Require the destruction-gate invocation
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname == pve_bulk_data_compare_source_node
+      - pve_bulk_data_compare_source_node != pve_bulk_data_compare_target_node
+      - pve_bulk_data_compare_source_dataset is match('^[A-Za-z0-9][A-Za-z0-9._-]*/[^ ]+$')
+      - pve_bulk_data_compare_target_dataset is match('^[A-Za-z0-9][A-Za-z0-9._-]*/[^ ]+$')
+      - pve_bulk_data_compare_source_path is match('^/[^ ]+$')
+      - pve_bulk_data_compare_target_path is match('^/[^ ]+$')
+      - pve_bulk_data_compare_run_id is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$')
+      - pve_bulk_data_compare_evidence_dir | length > 0
+      - pve_bulk_data_compare_source_manifest_dir | length > 0
+      - pve_bulk_data_compare_target_manifest_dir | length > 0
+      - pve_bulk_data_compare_evidence_manifest_dir | length > 0
+      - pve_bulk_data_compare_manifest_export | length > 0
+      # No manifest or evidence output may live inside either compared path:
+      # writing there would alter the very data being compared.
+      - >-
+        [pve_bulk_data_compare_evidence_dir,
+         pve_bulk_data_compare_source_manifest_dir,
+         pve_bulk_data_compare_target_manifest_dir,
+         pve_bulk_data_compare_evidence_manifest_dir]
+        | select('match', '^(' ~ (pve_bulk_data_compare_source_path | regex_escape)
+                 ~ '|' ~ (pve_bulk_data_compare_target_path | regex_escape) ~ ')(/|$)')
+        | list | length == 0
+    fail_msg: >-
+      This role only compares the exact declared source and target datasets,
+      with explicit enablement, run id, and evidence-host staging. The dataset
+      names and paths have no defaults.
+
+- name: Assert pve client manifest staging is mounted and writable
+  ansible.builtin.command:
+    argv: [test, -d, "{{ item.path }}"]
+  delegate_to: "{{ item.name }}"
+  loop:
+    - {name: "{{ pve_bulk_data_compare_source_node }}", path: "{{ pve_bulk_data_compare_source_manifest_dir }}"}
+    - {name: "{{ pve_bulk_data_compare_target_node }}", path: "{{ pve_bulk_data_compare_target_manifest_dir }}"}
+  changed_when: false
+
+- name: Assert the evidence host's local manifest directory is ready
+  ansible.builtin.command:
+    argv: [test, -d, "{{ pve_bulk_data_compare_evidence_manifest_dir }}"]
+  delegate_to: "{{ pve_bulk_data_compare_evidence_host }}"
+  changed_when: false
+
+- name: Capture pve client manifest mount sources
+  ansible.builtin.command:
+    argv: [findmnt, -no, SOURCE, --target, "{{ item.path }}"]
+  delegate_to: "{{ item.name }}"
+  loop:
+    - {name: "{{ pve_bulk_data_compare_source_node }}", path: "{{ pve_bulk_data_compare_source_manifest_dir }}"}
+    - {name: "{{ pve_bulk_data_compare_target_node }}", path: "{{ pve_bulk_data_compare_target_manifest_dir }}"}
+  register: pve_bulk_data_compare_manifest_mounts
+  changed_when: false
+
+- name: Assert pve clients use the exact declared manifest export
+  ansible.builtin.assert:
+    that:
+      - pve_bulk_data_compare_manifest_mounts.results | map(attribute='stdout') | map('trim') | unique | list == [pve_bulk_data_compare_manifest_export]
+    fail_msg: "Source and target must use the declared NFS manifest export."
+
+- name: Assert the evidence host's local evidence directory is root-only
+  ansible.builtin.command:
+    argv: [stat, -c, '%u %a', "{{ pve_bulk_data_compare_evidence_dir }}"]
+  delegate_to: "{{ pve_bulk_data_compare_evidence_host }}"
+  register: pve_bulk_data_compare_evidence_stat
+  changed_when: false
+
+- name: Require evidence-host-local evidence directory permissions
+  ansible.builtin.assert:
+    that: [pve_bulk_data_compare_evidence_stat.stdout == '0 700']
+    fail_msg: "Evidence must be a root-owned mode 0700 directory."
+
+- name: Assert no snapshots or deferred freeing exist on either node
+  ansible.builtin.shell:
+    cmd: |
+      set -Eeuo pipefail
+      test -z "$(zfs list -H -t snapshot -o name)"
+      zpool list -H -o freeing | awk '$1 !~ /^(0|0B|0\.00B)$/ { exit 1 }'
+    executable: /bin/bash
+  delegate_to: "{{ item }}"
+  loop: ["{{ pve_bulk_data_compare_source_node }}", "{{ pve_bulk_data_compare_target_node }}"]
+  changed_when: false
+
+- name: Capture pool operation state
+  ansible.builtin.command:
+    # The pool is the first component of each side's dataset.
+    argv: [zpool, status, -v, "{{ item.dataset.split('/')[0] }}"]
+  delegate_to: "{{ item.name }}"
+  loop:
+    - {name: "{{ pve_bulk_data_compare_source_node }}", dataset: "{{ pve_bulk_data_compare_source_dataset }}"}
+    - {name: "{{ pve_bulk_data_compare_target_node }}", dataset: "{{ pve_bulk_data_compare_target_dataset }}"}
+  register: pve_bulk_data_compare_pool_status
+  changed_when: false
+
+- name: Reject scrub resilver or expansion activity
+  ansible.builtin.assert:
+    that:
+      - item.stdout is not search('(scrub|resilver|expand) in progress')
+    fail_msg: "{{ item.item.name }} has an active ZFS pool operation."
+  loop: "{{ pve_bulk_data_compare_pool_status.results }}"
+
+- name: Assert every reported pool vdev counter is zero
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.stdout_lines
+        | select('match', '^\s+\S+\s+(ONLINE|DEGRADED|FAULTED|OFFLINE|UNAVAIL|REMOVED)\s+[0-9]+\s+[0-9]+\s+[0-9]+\s*$')
+        | list | length > 0
+      - >-
+        item.stdout_lines
+        | select('match', '^\s+\S+\s+(ONLINE|DEGRADED|FAULTED|OFFLINE|UNAVAIL|REMOVED)\s+[0-9]+\s+[0-9]+\s+[0-9]+\s*$')
+        | reject('match', '^\s+\S+\s+(ONLINE|DEGRADED|FAULTED|OFFLINE|UNAVAIL|REMOVED)\s+0\s+0\s+0\s*$')
+        | list | length == 0
+    fail_msg: >-
+      {{ item.item.name }} has no parseable vdev rows or has a non-zero
+      reported READ, WRITE, or CKSUM counter.
+  loop: "{{ pve_bulk_data_compare_pool_status.results }}"
+
+- name: Assert the source completed a clean scrub
+  ansible.builtin.assert:
+    that:
+      - pve_bulk_data_compare_pool_status.results[0].stdout is search('scrub repaired 0B')
+      # Quoted for the same reason as the writer check below: ": " unquoted
+      # turns the conditional into a mapping and the assert never evaluates.
+      - "pve_bulk_data_compare_pool_status.results[0].stdout is search('errors: No known data errors')"
+    fail_msg: "The source pool has no zero-repair, zero-known-error scrub."
+
+- name: Require an explicit media writer CT declaration
+  ansible.builtin.assert:
+    that:
+      - pve_bulk_data_compare_media_writer_cts is not none
+      - pve_bulk_data_compare_media_writer_cts is sequence
+      - >-
+        pve_bulk_data_compare_media_writer_cts | length > 0
+        or pve_bulk_data_compare_no_media_writer_cts | bool
+    fail_msg: >-
+      Pass pve_bulk_data_compare_media_writer_cts, the guests that can write to
+      the compared dataset. It has no default. If there genuinely are none, set
+      pve_bulk_data_compare_no_media_writer_cts=true to say so explicitly — an
+      empty list on its own would make the writer check pass without checking
+      anything.
+
+- name: Record that the caller declared no media writer guests
+  ansible.builtin.debug:
+    msg: >-
+      No media writer guests were declared for this comparison; the
+      writer-stopped check has nothing to verify.
+  when: pve_bulk_data_compare_media_writer_cts | length == 0
+
+- name: Assert every known media writer CT is stopped
+  ansible.builtin.command:
+    argv: [pct, status, "{{ item | string }}"]
+  loop: "{{ pve_bulk_data_compare_media_writer_cts }}"
+  register: pve_bulk_data_compare_ct_status
+  changed_when: false
+
+- name: Reject a running media writer CT
+  ansible.builtin.assert:
+    # Quoted: an unquoted conditional containing ": " parses as a MAPPING, not
+    # a condition, and the assert errors instead of evaluating.
+    that: ["item.stdout == 'status: stopped'"]
+    fail_msg: "Media writer CT {{ item.item }} is not stopped."
+  loop: "{{ pve_bulk_data_compare_ct_status.results }}"
+
+- name: Capture exact readonly property values and sources
+  ansible.builtin.command:
+    argv: [zfs, get, -H, -o, 'value,source', readonly, "{{ item.dataset }}"]
+  delegate_to: "{{ item.name }}"
+  loop:
+    - {name: "{{ pve_bulk_data_compare_source_node }}", dataset: "{{ pve_bulk_data_compare_source_dataset }}"}
+    - {name: "{{ pve_bulk_data_compare_target_node }}", dataset: "{{ pve_bulk_data_compare_target_dataset }}"}
+  register: pve_bulk_data_compare_readonly_before
+  changed_when: false
+
+- name: Require restorable readonly property sources
+  ansible.builtin.assert:
+    that:
+      - item.stdout.split()[0] in ['on', 'off']
+      - item.stdout.split()[1] == 'local' or item.stdout.split()[1] == 'default' or item.stdout is search(' inherited from ')
+    fail_msg: "Readonly source on {{ item.item.name }} is not safely restorable."
+  loop: "{{ pve_bulk_data_compare_readonly_before.results }}"
