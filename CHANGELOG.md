@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.11.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.10.0...0.11.0) (2026-12-27)
+
+
+### Features
+
+* add access and console roles ([#35](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/35)) ([2ed8a4a](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/2ed8a4a47407200c31f486ed82b5ee9dfc87cbf8))
+* add disk inventory and routine quorum headroom ([#28](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/28)) ([c1fde4d](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/c1fde4dc4855cd2e519f70a55361ab29d35a7c03))
+* add guest power, comparison and evacuation roles ([#29](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/29)) ([be41e53](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/be41e53b02958485aa20f0e167a39a0f9dfab694))
+* add network, cluster, HA and upgrade roles ([#32](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/32)) ([7a9b077](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/7a9b077fa27307a7091b39bbdd2ec567d84207f3))
+* add power, cooling, container and backup roles ([#31](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/31)) ([bef9eb6](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/bef9eb6d784af1a943e85f0bc1f38a2caaddf9d1))
+* add storage, configuration backup and notification roles ([#30](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/30)) ([84d8690](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/84d8690d4a41a6f3b03ddb27995886590ca04f78))
+
+
+### Bug Fixes
+
+* tag releases without a prefix ([#33](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/33)) ([0b71d13](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/0b71d134123daea0c31b1372cf76b4825c74bfe0))
+
 ## [0.10.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/v0.9.0...v0.10.0) (2026-12-25)
 
 
