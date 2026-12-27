@@ -2,9 +2,10 @@
 - name: Prove placement parsing skips nodes that did not answer
   ansible.builtin.include_tasks: placement_case.yml
   loop:
-    - name: empty stdout then a valid answer
+    - name: empty stdout, an empty list, then a valid answer
       results:
         - {rc: 0, stdout: ""}
+        - {rc: 0, stdout: "[]"}
         - {rc: 0, stdout: '[{"vmid": 900001, "node": "example-node"}]'}
       want: 1
     - name: non-JSON then unreachable then a valid answer
