@@ -133,5 +133,5 @@
     - name: Check placement responses
       ansible.builtin.include_tasks: tasks/placement.yml
       vars:
-        test_role: container_start
+        test_role_name: container_start
         container_start_placement: {results: "{{ test_placement.results }}"}

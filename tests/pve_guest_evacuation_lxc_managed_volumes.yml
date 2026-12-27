@@ -5,7 +5,7 @@
   gather_facts: false
   vars:
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
-    test_role: pve_guest_evacuation_lxc_managed_volumes
+    test_role_name: pve_guest_evacuation_lxc_managed_volumes
     test_prior:
       schema_version: 1
       run_id: prior

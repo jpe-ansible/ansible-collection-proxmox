@@ -233,7 +233,7 @@
     - name: Check placement responses
       ansible.builtin.include_tasks: tasks/placement.yml
       vars:
-        test_role: guest_power
+        test_role_name: guest_power
         guest_power_placement: {results: "{{ test_placement.results }}"}
 
     - name: Create a directory for the guest commands

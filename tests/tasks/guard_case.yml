@@ -3,10 +3,10 @@
 - name: "Select the assertion for {{ test_case.guard }}"
   ansible.builtin.set_fact:
     test_guard: >-
-      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/' ~ test_role ~ '/tasks/' ~ test_case.file ~ '.yml')
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/' ~ test_role_name ~ '/tasks/' ~ test_case.file ~ '.yml')
          | from_yaml | selectattr('name', 'equalto', test_case.guard) | first }}
     test_inputs: >-
-      {{ dict(test_case.inputs.keys() | map('regex_replace', '^', test_role ~ '_') | zip(test_case.inputs.values())) }}
+      {{ dict(test_case.inputs.keys() | map('regex_replace', '^', test_role_name ~ '_') | zip(test_case.inputs.values())) }}
 
 - name: Require an assertion task
   ansible.builtin.assert:
