@@ -1,0 +1,21 @@
+---
+- name: Create a local directory for isolated assertions
+  ansible.builtin.tempfile:
+    state: directory
+    path: "{{ playbook_dir }}"
+  register: test_dir
+
+- name: Verify guest safety checks
+  block:
+    - name: Apply each recorded input to its guard
+      ansible.builtin.include_tasks: guard_case.yml
+      loop: "{{ test_cases }}"
+      loop_control:
+        loop_var: test_case
+        index_var: test_index
+        label: "{{ test_case.guard }}"
+  always:
+    - name: Remove the isolated assertions
+      ansible.builtin.file:
+        path: "{{ test_dir.path }}"
+        state: absent

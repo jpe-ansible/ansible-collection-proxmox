@@ -25,3 +25,6 @@
 
 - name: Verify guest_power contracts
   ansible.builtin.import_playbook: guest_power_contract.yml
+
+- name: Verify pve_bulk_data_compare contracts
+  ansible.builtin.import_playbook: pve_bulk_data_compare.yml
