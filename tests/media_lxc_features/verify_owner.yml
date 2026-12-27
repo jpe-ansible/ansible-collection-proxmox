@@ -1,0 +1,30 @@
+---
+- name: Reconcile the mapped owner with a stand-in chown
+  vars:
+    media_ct:
+      key: "101"
+      value:
+        data_idmap: "{{ owner.data_idmap }}"
+    media_cfg_mp:
+      src: "{{ test_bin.path }}/shared"
+      owner_uid: 1000
+      owner_gid: "{{ owner.gid }}"
+    media_lxc_features_data_gid: 2400
+  block:
+    - name: Apply owner and backup readability
+      ansible.builtin.include_role:
+        name: media_lxc_features
+        tasks_from: reconcile_config_owner
+
+    - name: Read the resulting directory permissions
+      ansible.builtin.stat:
+        path: "{{ media_cfg_mp.src }}"
+      register: config_dir
+
+    - name: Check numeric mapping and backup readability
+      ansible.builtin.assert:
+        that:
+          - >-
+            lookup('ansible.builtin.file', test_bin.path ~ '/owners').splitlines() | last
+            == '-R 101000:' ~ owner.expected ~ ' ' ~ media_cfg_mp.src
+          - config_dir.stat.roth and config_dir.stat.xoth

@@ -37,3 +37,18 @@
 
 - name: Verify node_auto_poweroff guards
   ansible.builtin.import_playbook: node_auto_poweroff.yml
+
+- name: Verify local container nesting
+  ansible.builtin.import_playbook: lxc_features.yml
+
+- name: Verify Docker inventory separation
+  ansible.builtin.import_playbook: docker_lxc_features.yml
+
+- name: Verify container GPU admission
+  ansible.builtin.import_playbook: lxc_gpu_features/verify.yml
+
+- name: Verify media policies and access guards
+  ansible.builtin.import_playbook: media_lxc_features/verify.yml
+
+- name: Verify media mount reconciliation and ownership
+  ansible.builtin.import_playbook: media_lxc_features/verify_runtime.yml

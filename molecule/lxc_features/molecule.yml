@@ -1,0 +1,27 @@
+---
+driver:
+  name: docker
+
+platforms:
+  - name: proxmox-lxc-features-test
+    # renovate: datasource=docker depName=mirror.gcr.io/library/debian
+    image: "${MOLECULE_IMAGE:-mirror.gcr.io/library/debian:stable-slim@sha256:09afc6087a444deec19abd798c3329eb75ced50e45e37455e4fe638ef4bc84db}"
+    pre_build_image: true
+    privileged: true
+    tmpfs:
+      - /run
+      - /tmp
+
+provisioner:
+  config_options:
+    defaults:
+      roles_path: ${MOLECULE_SCENARIO_DIRECTORY}/../../roles
+  inventory:
+    group_vars:
+      all:
+        lxc_features_test_service_vmids:
+          fixture-container: 90110
+          absent: 90111
+
+verifier:
+  name: ansible

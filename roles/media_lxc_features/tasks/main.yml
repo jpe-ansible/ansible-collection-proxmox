@@ -1,0 +1,193 @@
+---
+- name: Select the services that have a vmid in the tofu inventory
+  ansible.builtin.set_fact:
+    media_lxc_features_selected: >-
+      {{
+        media_lxc_features_map | dict2items
+        | selectattr('key', 'in', media_lxc_features_service_vmids)
+        | list
+      }}
+  tags:
+    - media_lxc_features
+
+- name: Resolve the service feature map to the current vmids
+  ansible.builtin.set_fact:
+    media_lxc_features_resolved: >-
+      {{
+        dict(
+          (
+            media_lxc_features_selected
+            | map(attribute='key')
+            | map('extract', media_lxc_features_service_vmids)
+            | map('string') | list
+          )
+          | zip(media_lxc_features_selected | map(attribute='value') | list)
+        )
+      }}
+  tags:
+    - media_lxc_features
+
+- name: Validate the declarations before changing host or container state
+  ansible.builtin.import_tasks: validate.yml
+  tags:
+    - media_lxc_features
+
+- name: Probe for the shared media data root
+  ansible.builtin.stat:
+    path: "{{ media_lxc_features_data_root }}"
+  register: media_lxc_features_data_root_stat
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+    - media_lxc_features_data_root | length > 0
+  tags:
+    - media_lxc_features
+
+- name: Require an existing data root to be a real directory
+  ansible.builtin.assert:
+    that:
+      - media_lxc_features_data_root_stat.stat.isdir
+      - not media_lxc_features_data_root_stat.stat.islnk
+    fail_msg: Refusing to change ownership through a link or on a non-directory.
+  when: media_lxc_features_data_root_stat.stat.exists | default(false)
+  tags:
+    - media_lxc_features
+
+- name: Ensure the shared media group exists
+  ansible.builtin.group:
+    name: "{{ media_lxc_features_data_group }}"
+    gid: "{{ media_lxc_features_data_gid }}"
+    state: present
+  when: media_lxc_features_data_root_stat.stat.exists | default(false)
+  tags:
+    - media_lxc_features
+
+- name: Ensure data root ownership and group-writable mode
+  ansible.builtin.file:
+    path: "{{ media_lxc_features_data_root }}"
+    state: directory
+    owner: root
+    group: "{{ media_lxc_features_data_group }}"
+    mode: "{{ media_lxc_features_data_dir_mode }}"
+  when: media_lxc_features_data_root_stat.stat.exists | default(false)
+  tags:
+    - media_lxc_features
+
+- name: Ensure media data subdirectories
+  ansible.builtin.file:
+    path: "{{ media_lxc_features_data_root }}/{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ media_lxc_features_data_group }}"
+    mode: "{{ media_lxc_features_data_dir_mode }}"
+  loop: "{{ media_lxc_features_data_directories }}"
+  loop_control:
+    label: "{{ media_lxc_features_data_root }}/{{ item }}"
+  when: media_lxc_features_data_root_stat.stat.exists | default(false)
+  tags:
+    - media_lxc_features
+
+- name: Permit the shared-data GID in the host subgid map
+  ansible.builtin.lineinfile:
+    path: /etc/subgid
+    line: "root:{{ media_lxc_features_data_gid | int }}:1"
+    regexp: "^root:{{ media_lxc_features_data_gid | int }}:1$"
+    state: present
+    create: false
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+    - media_lxc_features_data_root_stat.stat.exists | default(false)
+  tags:
+    - media_lxc_features
+
+- name: Enumerate LXC containers present on this host
+  ansible.builtin.command:
+    cmd: pct list
+  register: media_lxc_features_pct_list
+  changed_when: false
+  check_mode: false
+  when: ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - media_lxc_features
+
+- name: Build the set of vmids present on this host
+  ansible.builtin.set_fact:
+    media_lxc_features_present: >-
+      {{
+        media_lxc_features_pct_list.stdout_lines | default([])
+        | map('regex_search', '^\d+')
+        | select('truthy')
+        | list
+      }}
+  when: ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - media_lxc_features
+
+- name: Reset the changed-container accumulator
+  ansible.builtin.set_fact:
+    media_lxc_features_changed: []
+  tags:
+    - media_lxc_features
+
+- name: Install the NFS client for library mounts
+  ansible.builtin.apt:
+    name: nfs-common
+    state: present
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+    - (media_lxc_features_nfs_mounts | default([])) | length > 0
+  tags:
+    - media_lxc_features
+
+- name: Read the live source of each node-declared NFS mount
+  ansible.builtin.command:
+    argv: [findmnt, -n, -o, SOURCE, --mountpoint, "{{ item.path }}"]
+  register: media_lxc_features_nfs_live
+  changed_when: false
+  check_mode: false
+  failed_when: media_lxc_features_nfs_live.rc not in [0, 1]
+  loop: "{{ media_lxc_features_nfs_mounts | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - media_lxc_features
+
+- name: Unmount NFS mounts whose declared source changed
+  ansible.posix.mount:
+    path: "{{ item.item.path }}"
+    state: unmounted
+  loop: "{{ media_lxc_features_nfs_live.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.path | default('') }}"
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+    - item.rc | default(1) == 0
+    - item.stdout | trim != item.item.src
+  tags:
+    - media_lxc_features
+
+- name: Mount node-declared filesystems over NFS
+  ansible.posix.mount:
+    src: "{{ item.src }}"
+    path: "{{ item.path }}"
+    fstype: nfs
+    opts: "{{ item.opts | default('ro,soft,timeo=150,nofail,_netdev', true) }}"
+    state: mounted
+  loop: "{{ media_lxc_features_nfs_mounts | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - media_lxc_features
+
+- name: Apply root-only features to each present media container
+  ansible.builtin.include_tasks: configure_container.yml
+  loop: "{{ media_lxc_features_resolved | default({}) | dict2items }}"
+  loop_control:
+    loop_var: media_ct
+    label: "container {{ media_ct.key }}"
+  when:
+    - ansible_virtualization_type | default('') != 'docker'
+    - media_ct.key in media_lxc_features_present | default([])
+  tags:
+    - media_lxc_features

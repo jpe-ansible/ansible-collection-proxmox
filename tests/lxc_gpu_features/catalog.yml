@@ -1,0 +1,119 @@
+---
+- name: Reject multiple passthrough guests of the same class
+  ansible.builtin.include_tasks: refuse.yml
+  loop:
+    - [gpu-passthrough]
+    - [gpu-passthrough, llm-gpu-small]
+    - [gpu-passthrough, llm-gpu-classify]
+  loop_control:
+    loop_var: test_gpu_tags
+  vars:
+    containers_from_tofu:
+      first: {node: fixture, ansible_pct_vmid: "101", tags: "{{ test_gpu_tags }}"}
+      second: {node: fixture, ansible_pct_vmid: "102", tags: "{{ test_gpu_tags }}"}
+    lxc_gpu_features_gpu_passthrough_vmids_from_tofu: ["101", "102"]
+    test_expected: More than one container on Proxmox node
+
+- name: Reject missing metadata and mismatched ID projections
+  ansible.builtin.include_tasks: refuse.yml
+  loop:
+    - {node: fixture, ansible_pct_vmid: "102"}
+    - {node: fixture}
+    - {ansible_pct_vmid: "101"}
+  loop_control:
+    loop_var: test_guest
+  vars:
+    containers_from_tofu:
+      first: "{{ test_guest | combine({'tags': ['gpu-passthrough']}) }}"
+    lxc_gpu_features_gpu_passthrough_vmids_from_tofu: ["101"]
+    test_expected: projection must match catalog entries
+
+- name: Accept one serving and one llm-gpu-small tagged guest on one node
+  vars:
+    containers_from_tofu:
+      serving:
+        node: fixture
+        ansible_pct_vmid: "90201"
+        tags: [gpu-passthrough]
+      small:
+        node: fixture
+        ansible_pct_vmid: "90202"
+        tags: [gpu-passthrough, llm-gpu-small]
+    lxc_gpu_features_gpu_passthrough_vmids_from_tofu: ["90201", "90202"]
+  block:
+    - name: Check the policy with a serving and a small catalog entry
+      ansible.builtin.include_role:
+        name: lxc_gpu_features
+        tasks_from: assert_gpu_policy
+
+
+- name: Accept one serving and one llm-gpu-classify tagged guest on one node
+  vars:
+    containers_from_tofu:
+      serving:
+        node: fixture
+        ansible_pct_vmid: "90301"
+        tags: [gpu-passthrough]
+      classify:
+        node: fixture
+        ansible_pct_vmid: "90302"
+        tags: [gpu-passthrough, llm-gpu-classify]
+    lxc_gpu_features_gpu_passthrough_vmids_from_tofu: ["90301", "90302"]
+  block:
+    - name: Check the policy with a serving and a classifier catalog entry
+      ansible.builtin.include_role:
+        name: lxc_gpu_features
+        tasks_from: assert_gpu_policy
+
+- name: Accept one serving, one small, and one classifier guest on one node
+  vars:
+    containers_from_tofu:
+      serving:
+        node: fixture
+        ansible_pct_vmid: "90401"
+        tags: [gpu-passthrough]
+      small:
+        node: fixture
+        ansible_pct_vmid: "90402"
+        tags: [gpu-passthrough, llm-gpu-small]
+      classify:
+        node: fixture
+        ansible_pct_vmid: "90403"
+        tags: [gpu-passthrough, llm-gpu-classify]
+    lxc_gpu_features_gpu_passthrough_vmids_from_tofu: ["90401", "90402", "90403"]
+  block:
+    - name: Check the policy with serving, small, and classifier entries
+      ansible.builtin.include_role:
+        name: lxc_gpu_features
+        tasks_from: assert_gpu_policy
+
+
+- name: Ignore small and classifier tags without gpu-passthrough
+  vars:
+    containers_from_tofu:
+      serving:
+        node: fixture
+        ansible_pct_vmid: "90601"
+        tags: [gpu-passthrough]
+      classify_one:
+        node: fixture
+        ansible_pct_vmid: "90602"
+        tags: [llm-gpu-classify]
+      classify_two:
+        node: fixture
+        ansible_pct_vmid: "90603"
+        tags: [llm-gpu-classify]
+      small_one:
+        node: fixture
+        ansible_pct_vmid: "90604"
+        tags: [llm-gpu-small]
+      small_two:
+        node: fixture
+        ansible_pct_vmid: "90605"
+        tags: [llm-gpu-small]
+    lxc_gpu_features_gpu_passthrough_vmids_from_tofu: ["90601"]
+  block:
+    - name: Check the policy ignores untagged secondary role entries
+      ansible.builtin.include_role:
+        name: lxc_gpu_features
+        tasks_from: assert_gpu_policy

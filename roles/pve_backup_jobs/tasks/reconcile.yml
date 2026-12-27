@@ -1,0 +1,176 @@
+---
+
+- name: Read the current backup job set
+  ansible.builtin.command: pvesh get /cluster/backup --output-format json
+  register: pve_backup_jobs_current
+  changed_when: false
+
+  check_mode: false
+
+- name: Index the current vzdump jobs by id
+  ansible.builtin.set_fact:
+    pve_backup_jobs_observed: >-
+      {{ (pve_backup_jobs_current.stdout | from_json)
+         | selectattr('type', 'defined') | selectattr('type', 'eq', 'vzdump') | list }}
+
+- name: Reconcile each declared backup job
+
+  ansible.builtin.command:
+    argv: >-
+      {{
+        ['pvesh',
+         (pve_backup_jobs_existing | length > 0) | ternary('set', 'create'),
+         (pve_backup_jobs_existing | length > 0)
+           | ternary('/cluster/backup/' ~ item.id, '/cluster/backup')]
+        + ((pve_backup_jobs_existing | length > 0) | ternary([], ['--id', item.id]))
+        + ((item.names is defined or item.tags is defined)
+           | ternary(
+               ['--vmid', pve_backup_jobs_desired.vmid | map('string') | join(',')],
+               pve_backup_jobs_desired.all
+               | ternary(['--all', '1'], ['--pool', pve_backup_jobs_desired.pool])
+             ))
+        + ['--storage', item.storage,
+           '--schedule', item.schedule,
+           '--enabled', pve_backup_jobs_desired.enabled,
+           '--mode', pve_backup_jobs_desired.mode,
+           '--compress', pve_backup_jobs_desired.compress,
+           '--pbs-change-detection-mode', pve_backup_jobs_desired.pbs_change_detection_mode,
+           '--lockwait', pve_backup_jobs_desired.lockwait,
+           '--comment', pve_backup_jobs_desired.comment,
+           '--prune-backups', item.prune | default(pve_backup_jobs_default_prune)]
+        + (((pve_backup_jobs_desired.exclude | length) > 0)
+           | ternary(
+               ['--exclude', pve_backup_jobs_desired.exclude | map('string') | join(',')],
+               []
+             ))
+        + (((pve_backup_jobs_desired.node | length) > 0)
+           | ternary(['--node', pve_backup_jobs_desired.node], []))
+        + (((pve_backup_jobs_clear | length) > 0)
+           | ternary(['--delete', pve_backup_jobs_clear | join(',')], []))
+      }}
+  vars:
+    pve_backup_jobs_existing: >-
+      {{ pve_backup_jobs_observed | selectattr('id', 'eq', item.id) | list }}
+    pve_backup_jobs_found: "{{ (pve_backup_jobs_existing | first) | default({}, true) }}"
+    pve_backup_jobs_desired:
+      pool: "{{ item.pool | default('') }}"
+      all: "{{ item.all | default(false) | bool }}"
+      node: "{{ item.node | default('') }}"
+      storage: "{{ item.storage }}"
+      schedule: "{{ item.schedule }}"
+      enabled: "{{ (item.enabled | default(false) | bool) | ternary('1', '0') }}"
+      mode: "{{ item.mode | default(pve_backup_jobs_default_mode) }}"
+      compress: "{{ item.compress | default(pve_backup_jobs_default_compress) }}"
+      pbs_change_detection_mode: >-
+        {{ item.pbs_change_detection_mode
+           | default(pve_backup_jobs_default_pbs_change_detection_mode) }}
+      lockwait: >-
+        {{ item.lockwait
+           | default((item.mode | default(pve_backup_jobs_default_mode) == 'stop')
+                     | ternary(pve_backup_jobs_default_lockwait_stop, pve_backup_jobs_default_lockwait))
+           | string }}
+      comment: "{{ item.comment | default('') }}"
+      vmid: >-
+        {{ (item.tags is defined)
+           | ternary(pve_backup_jobs_selected_tag_vmids | difference(pve_backup_jobs_excluded_vmids),
+                     item.names | default([])
+                     | map('extract', pve_backup_jobs_tofu_guest_map)
+                     | map(attribute='vmid') | map('int') | unique | list | sort)
+           | unique | list | sort }}
+
+      exclude: "{{ (item.tags is defined) | ternary([], pve_backup_jobs_excluded_vmids) }}"
+    pve_backup_jobs_excluded_vmids: >-
+      {{ ((item.exclude_names | default([])
+           | map('extract', pve_backup_jobs_tofu_guest_map)
+           | map(attribute='vmid') | map('int') | list)
+          + pve_backup_jobs_tag_vmids
+          + ([pve_backup_jobs_pbs_guest_vmid | int]
+             if (pve_backup_jobs_pbs_node | length > 0
+                 and item.node | default('') == pve_backup_jobs_pbs_node
+                 and item.names is not defined
+                 and pve_backup_jobs_pbs_guest_vmid | int > 0) else []))
+         | unique | list | sort }}
+
+    pve_backup_jobs_tag_vmids: >-
+      {{ query('ansible.builtin.subelements',
+                pve_backup_jobs_tofu_guest_map.values() | list,
+                'tags', {'skip_missing': true})
+         | selectattr('1', 'in', item.exclude_tags | default([]))
+         | map('first') | map(attribute='vmid') | map('int') | list }}
+
+    pve_backup_jobs_selected_tag_vmids: >-
+      {{ query('ansible.builtin.subelements',
+                pve_backup_jobs_tofu_guest_map.values() | list,
+                'tags', {'skip_missing': true})
+         | selectattr('1', 'in', item.tags | default([]))
+         | map('first') | map(attribute='vmid') | map('int') | list }}
+
+    pve_backup_jobs_actual:
+      pool: "{{ pve_backup_jobs_found.pool | default('', true) | string }}"
+      all: "{{ pve_backup_jobs_found.all | default(false) | bool }}"
+      node: "{{ pve_backup_jobs_found.node | default('', true) | string }}"
+      storage: "{{ pve_backup_jobs_found.storage | default('', true) | string }}"
+      schedule: "{{ pve_backup_jobs_found.schedule | default('', true) | string }}"
+      enabled: "{{ (pve_backup_jobs_found.enabled | default(0, true) | bool) | ternary('1', '0') }}"
+      mode: "{{ pve_backup_jobs_found.mode | default('', true) | string }}"
+      compress: "{{ pve_backup_jobs_found.compress | default('', true) | string }}"
+      pbs_change_detection_mode: >-
+        {{ pve_backup_jobs_found['pbs-change-detection-mode']
+           | default('', true) | string }}
+      lockwait: "{{ pve_backup_jobs_found.lockwait | default('', true) | string }}"
+      comment: "{{ pve_backup_jobs_found.comment | default('', true) | string }}"
+      vmid: >-
+        {{ pve_backup_jobs_found.vmid | default('', true) | string
+           | split(',') | map('trim') | reject('equalto', '')
+           | map('int') | unique | list | sort }}
+      exclude: >-
+        {{ pve_backup_jobs_found.exclude | default('', true) | string
+           | split(',') | map('trim') | reject('equalto', '')
+           | map('int') | list | sort }}
+
+    pve_backup_jobs_clear: >-
+      {{ (['vmid'] if (pve_backup_jobs_found.vmid is defined
+                       and not (item.names is defined or item.tags is defined)) else [])
+         + (['node'] if (pve_backup_jobs_found.node is defined
+                         and (item.node | default('') | length) == 0) else [])
+         + (['pool'] if ((pve_backup_jobs_desired.all or (item.names is defined)
+                          or (item.tags is defined))
+                         and (pve_backup_jobs_found.pool | default('') | length > 0)) else [])
+         + (['all'] if ((pve_backup_jobs_found.all | default(false) | bool)
+                        and not pve_backup_jobs_desired.all) else [])
+         + (['exclude'] if (pve_backup_jobs_desired.exclude | length == 0
+                            and (pve_backup_jobs_found.exclude | default('', true) | string | length > 0)) else []) }}
+
+    pve_backup_jobs_prune_desired: >-
+      {{ dict((item.prune | default(pve_backup_jobs_default_prune)).split(',')
+              | map('ansible.builtin.split', '=') | list) }}
+    pve_backup_jobs_prune_actual: >-
+      {{ dict(
+           (pve_backup_jobs_found['prune-backups'] | default({}, true)
+            | dict2items | map(attribute='key') | list)
+           | zip(
+               pve_backup_jobs_found['prune-backups'] | default({}, true)
+               | dict2items | map(attribute='value') | map('string') | list
+             )
+         ) }}
+  loop: "{{ pve_backup_jobs_jobs }}"
+  loop_control:
+    label: "{{ item.id }}"
+  when: >-
+    pve_backup_jobs_existing | length == 0
+    or pve_backup_jobs_desired != pve_backup_jobs_actual
+    or pve_backup_jobs_prune_desired != pve_backup_jobs_prune_actual
+    or pve_backup_jobs_clear | length > 0
+  changed_when: true
+
+- name: Remove backup jobs this role does not declare
+
+  ansible.builtin.command:
+    argv: ["pvesh", "delete", "/cluster/backup/{{ item.id }}"]
+  loop: >-
+    {{ pve_backup_jobs_observed
+       | rejectattr('id', 'in', pve_backup_jobs_jobs | map(attribute='id') | list) | list }}
+  loop_control:
+    label: "{{ item.id }}"
+  when: pve_backup_jobs_prune_unmanaged | bool
+  changed_when: true

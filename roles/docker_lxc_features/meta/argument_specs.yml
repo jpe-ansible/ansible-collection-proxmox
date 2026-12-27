@@ -1,0 +1,23 @@
+---
+argument_specs:
+  main:
+    short_description: Configure nesting features for Docker containers
+    description: Configure nesting features for Docker containers.
+    options:
+      containers_from_tofu:
+        description: Service records with vmid and tags.
+        type: dict
+        default: {}
+      apps_containers_from_inventory:
+        description: Application records keyed by apps/name with vmid and tags.
+        type: dict
+        default: {}
+      docker_lxc_features_desired_tokens:
+        description: Complete list of required tokens.
+        type: list
+        elements: str
+        default: [nesting=1, keyctl=1, fuse=1]
+      docker_lxc_features_desired_features:
+        description: Feature string passed to pct.
+        type: str
+        default: "{{ docker_lxc_features_desired_tokens | join(',') }}"

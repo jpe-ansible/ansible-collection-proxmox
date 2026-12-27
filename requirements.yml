@@ -3,6 +3,8 @@ collections:
   # Molecule uses the Docker connection for the timer scenarios.
   - name: community.docker
     version: "5.4.2"
+  - name: ansible.posix
+    version: "2.2.2"
   - name: community.general
     version: '>=10.0.0'
   - name: community.hashi_vault

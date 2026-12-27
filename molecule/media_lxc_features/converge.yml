@@ -1,0 +1,11 @@
+---
+- name: Converge
+  hosts: all
+  become: false
+  gather_facts: true
+
+  vars_files:
+    - ../../tests/media_lxc_features/policy.yml
+
+  roles:
+    - role: media_lxc_features

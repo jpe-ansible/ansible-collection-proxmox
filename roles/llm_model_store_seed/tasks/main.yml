@@ -1,0 +1,17 @@
+---
+- name: Determine this node's tofu identity
+  ansible.builtin.set_fact:
+    llm_model_store_seed_node_name: "{{ proxmox_node_name | default(inventory_hostname) }}"
+  tags:
+    - llm_model_store_seed
+
+- name: Find this node's model-store containers in the published inventory
+  ansible.builtin.include_tasks: select_targets.yml
+  tags:
+    - llm_model_store_seed
+
+- name: Seed the model store for this node's declared mounts
+  ansible.builtin.include_tasks: seed_node.yml
+  when: llm_model_store_seed_targets | length > 0
+  tags:
+    - llm_model_store_seed

@@ -1,0 +1,83 @@
+---
+- name: "Read current config for container {{ media_ct.key }}"
+  ansible.builtin.command:
+    cmd: "pct config {{ media_ct.key }}"
+  register: media_lxc_features_cfg
+  changed_when: false
+  check_mode: false
+  tags:
+    - media_lxc_features
+
+- name: Refuse to replace or prune a managed volume as a bind mount
+  ansible.builtin.assert:
+    that: >-
+      media_lxc_features_cfg.stdout_lines | select('match', '^mp[0-9]+:')
+      | reject('match', '^mp[0-9]+:\s*/') | list | length == 0
+    fail_msg: Refusing to treat a managed volume as a bind mount.
+  tags:
+    - media_lxc_features
+
+- name: "Stat host mount sources on {{ media_ct.key }}"
+  ansible.builtin.stat:
+    path: "{{ media_src_path }}"
+  loop: "{{ media_ct.value.mounts | default([]) | map(attribute='src') | list }}"
+  loop_control:
+    loop_var: media_src_path
+    label: "{{ media_ct.key }} src {{ media_src_path }}"
+  register: media_lxc_features_src_stats
+  tags:
+    - media_lxc_features
+
+- name: "Build the source-exists map on {{ media_ct.key }}"
+  ansible.builtin.set_fact:
+    media_lxc_features_src_exists: >-
+      {{
+        dict(
+          (media_lxc_features_src_stats.results | default([]) | map(attribute='media_src_path') | list)
+          | zip(media_lxc_features_src_stats.results | default([]) | map(attribute='stat.exists') | list)
+        )
+      }}
+  tags:
+    - media_lxc_features
+
+- name: "Warn on any missing host mount source on {{ media_ct.key }}"
+  ansible.builtin.debug:
+    msg: >-
+      Host mount source {{ media_missing_src }} does not exist on this node — its
+      bind-mount is SKIPPED so it cannot shadow a live config with emptiness.
+  loop: >-
+    {{
+      media_lxc_features_src_exists | dict2items
+      | rejectattr('value') | map(attribute='key') | list
+    }}
+  loop_control:
+    loop_var: media_missing_src
+    label: "{{ media_ct.key }} MISSING {{ media_missing_src }}"
+  tags:
+    - media_lxc_features
+
+- name: "Require real directories for existing mount sources on {{ media_ct.key }}"
+  ansible.builtin.assert:
+    that:
+      - item.stat.isdir
+      - not item.stat.islnk
+    fail_msg: Refusing a bind mount through a symlink or a non-directory.
+  loop: "{{ media_lxc_features_src_stats.results }}"
+  loop_control:
+    label: "{{ item.media_src_path }}"
+  when: item.stat.exists
+  tags:
+    - media_lxc_features
+
+- name: "Seed config datasets from live container dirs on {{ media_ct.key }}"
+  ansible.builtin.include_tasks: seed_config_dataset.yml
+  loop: >-
+    {{
+      (media_ct.value.mounts | default([]) | selectattr('owner_user', 'defined') | list)
+      + (media_ct.value.mounts | default([]) | selectattr('owner_uid', 'defined') | list)
+    }}
+  loop_control:
+    loop_var: media_cfg_mp
+    label: "{{ media_ct.key }} seed {{ media_cfg_mp.src }}"
+  tags:
+    - media_lxc_features

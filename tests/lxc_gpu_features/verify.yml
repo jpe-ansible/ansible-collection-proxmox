@@ -1,0 +1,30 @@
+---
+- name: Verify GPU admission without accessing any device
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require both catalog inputs
+      ansible.builtin.include_tasks: refuse.yml
+      vars:
+        test_expected: must be supplied by the caller
+
+    - name: Verify the per-node guest limits
+      ansible.builtin.include_tasks: catalog.yml
+
+    - name: Read the role's device access expression
+      ansible.builtin.include_vars: ../../roles/lxc_gpu_features/vars/main.yml
+
+    - name: Require untagged configurations to refuse device grants except TUN
+      ansible.builtin.assert:
+        that:
+          - "item is search(lxc_gpu_features_unsafe_gpu_access_regex)"
+          - "'lxc.cgroup2.devices.allow: c 10:200 rwm' is not search(lxc_gpu_features_unsafe_gpu_access_regex)"
+          - "('# ' ~ item) is not search(lxc_gpu_features_unsafe_gpu_access_regex)"
+      loop:
+        - "dev0: /dev/dri/renderD128,uid=1000"
+        - "lxc.mount.entry: /dev/kfd dev/kfd none bind"
+        - "lxc.mount.entry: /dev/nvidia-uvm dev/nvidia-uvm none bind"
+        - "lxc.mount.entry: /dev dev none rbind"
+        - "lxc.cgroup2.devices.allow: c 510:* rwm"
+        - "lxc.cgroup.devices.allow: a"

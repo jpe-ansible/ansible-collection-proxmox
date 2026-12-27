@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.media_lxc_features - reconcile media container mounts, access and device mappings.

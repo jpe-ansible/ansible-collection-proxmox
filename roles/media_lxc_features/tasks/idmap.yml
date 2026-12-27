@@ -1,0 +1,55 @@
+---
+- name: "Remove stale idmap blockinfile markers on {{ media_ct.key }}"
+  ansible.builtin.lineinfile:
+    path: "/etc/pve/lxc/{{ media_ct.key }}.conf"
+    regexp: "ANSIBLE MANAGED BLOCK media_lxc_features data idmap"
+    state: absent
+  when: media_ct.value.data_idmap | default(false)
+  tags:
+    - media_lxc_features
+
+- name: "Read the LXC config to compare the idmap on {{ media_ct.key }}"
+  ansible.builtin.slurp:
+    src: "/etc/pve/lxc/{{ media_ct.key }}.conf"
+  register: media_lxc_features_conf_raw
+  when: media_ct.value.data_idmap | default(false)
+  tags:
+    - media_lxc_features
+
+- name: "Compute the present idmap line-set on {{ media_ct.key }}"
+  ansible.builtin.set_fact:
+    media_lxc_features_cur_idmap: >-
+      {{
+        (media_lxc_features_conf_raw.content | b64decode).splitlines()
+        | map('trim') | select('match', '^lxc\.idmap:') | list
+      }}
+  when: media_ct.value.data_idmap | default(false)
+  tags:
+    - media_lxc_features
+
+- name: "Reconcile the shared-data idmap on {{ media_ct.key }}"
+  when:
+    - media_ct.value.data_idmap | default(false)
+    - (media_lxc_features_cur_idmap | sort)
+      != (media_lxc_features_data_idmap_lines | map('trim') | sort)
+  tags:
+    - media_lxc_features
+  block:
+    - name: "Drop any existing idmap lines on {{ media_ct.key }}"
+      ansible.builtin.lineinfile:
+        path: "/etc/pve/lxc/{{ media_ct.key }}.conf"
+        regexp: '^lxc\.idmap:'
+        state: absent
+
+    - name: "Write the desired idmap lines on {{ media_ct.key }}"
+      ansible.builtin.lineinfile:
+        path: "/etc/pve/lxc/{{ media_ct.key }}.conf"
+        line: "{{ item }}"
+        insertafter: EOF
+        state: present
+      loop: "{{ media_lxc_features_data_idmap_lines }}"
+      notify: Restart changed media containers
+
+    - name: "Record idmap change for container {{ media_ct.key }}"
+      ansible.builtin.set_fact:
+        media_lxc_features_changed: "{{ media_lxc_features_changed | default([]) + [media_ct.key] }}"

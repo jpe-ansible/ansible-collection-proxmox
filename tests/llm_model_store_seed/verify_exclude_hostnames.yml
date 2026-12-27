@@ -1,0 +1,49 @@
+---
+- name: Verify llm_model_store_seed_exclude_hostnames drops only the named containers
+  hosts: localhost
+  become: false
+  gather_facts: false
+
+  vars:
+    llm_model_store_seed_node_name: first
+    llm_model_store_seed_exclude_hostnames: [excluded]
+    containers_from_tofu:
+      kept:
+        hostname: kept
+        node: first
+        models_mount_path: /var/lib/llm
+      excluded:
+        hostname: excluded
+        node: first
+        models_mount_path: /var/lib/llm
+      remote:
+        hostname: remote
+        node: second
+        models_mount_path: /var/lib/llm
+
+  tasks:
+    - name: Run the target selection
+      ansible.builtin.include_tasks: ../../roles/llm_model_store_seed/tasks/select_targets.yml
+
+    - name: Assert only the non-excluded container on this node is a target
+      ansible.builtin.assert:
+        that:
+          - llm_model_store_seed_targets | map(attribute='hostname') | list == ['kept']
+        fail_msg: >-
+          Expected only kept as a target. Got
+          {{ llm_model_store_seed_targets | map(attribute='hostname') | list }}.
+        quiet: true
+
+    - name: Run the target selection with the default empty exclusion list
+      ansible.builtin.include_tasks: ../../roles/llm_model_store_seed/tasks/select_targets.yml
+      vars:
+        llm_model_store_seed_exclude_hostnames: []
+
+    - name: Assert both containers on this node are targets without an exclusion
+      ansible.builtin.assert:
+        that:
+          - llm_model_store_seed_targets | map(attribute='hostname') | sort == ['excluded', 'kept']
+        fail_msg: >-
+          Expected excluded and kept as targets. Got
+          {{ llm_model_store_seed_targets | map(attribute='hostname') | list }}.
+        quiet: true
