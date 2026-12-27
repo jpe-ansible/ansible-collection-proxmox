@@ -1,0 +1,93 @@
+---
+- name: Start a new log before re-arming
+  ansible.builtin.copy:
+    dest: "{{ maintenance_log }}"
+    content: ""
+    mode: "0600"
+
+- name: Keep backups paused while quorum or a member is missing
+  ansible.builtin.include_tasks: reject_maintenance.yml
+  loop_control:
+    loop_var: maintenance_case
+  loop:
+    - {phase: post, cluster: "{{ maintenance_no_quorum }}", gate: Wait for a quorate cluster with every node online}
+    - {phase: post, cluster: "{{ maintenance_offline }}", gate: Wait for a quorate cluster with every node online}
+
+- name: Require no arm or resume on an unhealthy cluster
+  ansible.builtin.assert:
+    that:
+      - maintenance_writes == []
+      - maintenance_ids == ['job-int', 'job-str']
+
+- name: Refuse to resume before fencing is armed
+  ansible.builtin.include_tasks: reject_maintenance.yml
+  vars:
+    maintenance_case:
+      phase: post
+      arm: fencing standby
+      gate: Wait until HA reports the fencing state armed
+
+- name: Require a single arm attempt with the record preserved
+  ansible.builtin.assert:
+    that:
+      - maintenance_writes == ['ha-manager crm-command arm-ha']
+      - maintenance_ids == ['job-int', 'job-str']
+
+- name: Add a job removed during the window to the recorded set
+  ansible.builtin.copy:
+    dest: "{{ maintenance_record }}"
+    content: '{"enabled_job_ids": ["gone", "job-str", "job-int"]}'
+    mode: "0600"
+
+- name: Reset the command log for recovery
+  ansible.builtin.copy:
+    dest: "{{ maintenance_log }}"
+    content: ""
+    mode: "0600"
+
+- name: Re-arm with one recorded job already enabled and an unrelated disabled job
+  ansible.builtin.include_role:
+    name: pve_network_maintenance
+  vars:
+    pve_network_maintenance_fixture_current_jobs:
+      - {id: job-int, enabled: 0}
+      - {id: job-str, enabled: 1}
+      - {id: job-disabled, enabled: 0}
+      - {id: other, enabled: 1}
+    pve_network_maintenance_fixture_replication: [{fail_count: 0}]
+    pve_network_maintenance_backup_job_id_filter: [job-disabled]
+
+- name: Require fencing before exactly one recorded job, then record removal and replication checks
+  ansible.builtin.assert:
+    that:
+      - maintenance_writes == ['ha-manager crm-command arm-ha', 'set /cluster/backup/job-int --enabled 1']
+      - maintenance_record is not exists
+      - "'get /nodes/first/replication --output-format json' in maintenance_lines"
+      - "'get /nodes/second/replication --output-format json' in maintenance_lines"
+
+- name: Reset the command log for the closed window
+  ansible.builtin.copy:
+    dest: "{{ maintenance_log }}"
+    content: ""
+    mode: "0600"
+
+- name: Repeat post with no record
+  ansible.builtin.include_role:
+    name: pve_network_maintenance
+  vars:
+    pve_network_maintenance_fixture_current_jobs: "{{ maintenance_paused }}"
+    pve_network_maintenance_fixture_replication: [{fail_count: 0}]
+
+- name: Reject a nonzero replication failure count
+  ansible.builtin.include_tasks: reject_maintenance.yml
+  vars:
+    maintenance_case:
+      phase: post
+      replication: [{fail_count: 1}]
+      gate: Wait until every replication job reports a fail count of zero
+
+- name: Require no second arm or resume
+  ansible.builtin.assert:
+    that:
+      - maintenance_writes == []
+      - maintenance_record is not exists

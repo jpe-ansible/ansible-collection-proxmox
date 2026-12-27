@@ -1,0 +1,14 @@
+---
+- name: Classify the fixture with the role's fencing and LRM matchers
+  ansible.builtin.include_role:
+    name: pve_network_maintenance
+    tasks_from: ha_status_state
+  vars:
+    pve_network_maintenance_ha_status_text: "{{ maintenance_status.text }}"
+
+- name: Require the expected fencing and watchdog states
+  ansible.builtin.assert:
+    that:
+      - pve_network_maintenance_ha_armed == maintenance_status.armed
+      - pve_network_maintenance_ha_disarmed == maintenance_status.disarmed
+      - pve_network_maintenance_ha_lrms_idle == maintenance_status.idle

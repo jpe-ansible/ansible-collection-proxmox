@@ -1,0 +1,62 @@
+---
+maintenance_armed: |
+  quorum OK
+  master first (active, Thu Nov 12 09:00:00 2026)
+  lrm first (active, armed, Thu Nov 12 09:00:00 2026)
+  lrm second (active, armed, Thu Nov 12 09:00:00 2026)
+  fencing armed
+  service vm:100 (first, started)
+maintenance_disarmed: |
+  quorum OK
+  master first (standby, Thu Nov 12 08:01:00 2026)
+  lrm first (idle, released, Thu Nov 12 08:01:00 2026)
+  lrm second (idle, released, Thu Nov 12 08:01:00 2026)
+  fencing disarmed
+  service vm:100 (first, started)
+maintenance_ready:
+  - {type: cluster, quorate: 1}
+  - {type: node, name: first, online: 1}
+  - {type: node, name: second, online: 1}
+maintenance_no_quorum:
+  - {type: cluster, quorate: 0}
+  - {type: node, name: first, online: 1}
+  - {type: node, name: second, online: 1}
+maintenance_offline:
+  - {type: cluster, quorate: 1}
+  - {type: node, name: first, online: 1}
+  - {type: node, name: second, online: 0}
+maintenance_jobs:
+  - {id: job-str, enabled: "1"}
+  - {id: job-disabled, enabled: 0}
+  - {id: job-int, enabled: 1}
+  - {id: job-no-field}
+maintenance_paused:
+  - {id: job-str, enabled: 0}
+  - {id: job-disabled, enabled: 0}
+  - {id: job-int, enabled: 0}
+  - {id: job-no-field}
+maintenance_commands:
+  pvesh: |
+    d={{ test_bin.path | quote }}
+    printf '%s\n' "$*" >> "$d/commands.log"
+    if [ "$1" = set ]; then
+      test -f "$d/state/state.json" || exit 1
+      exit 0
+    fi
+    case "$2" in
+      /cluster/status) printf '%s\n' "$CLUSTER" ;;
+      /cluster/ha/status/current) printf '%s\n' "$RESOURCES" ;;
+      /cluster/backup) printf '%s\n' "$JOBS" ;;
+      /nodes/*/replication) printf '%s\n' "$REPLICATION" ;;
+      /nodes/*/tasks) printf '%s\n' "$TASKS" ;;
+      *) exit 1 ;;
+    esac
+  ha-manager: |
+    d={{ test_bin.path | quote }}
+    printf '%s\n' "ha-manager $*" >> "$d/commands.log"
+    case "$*" in
+      status) cat "$d/status" ;;
+      "crm-command disarm-ha freeze") printf '%s\n' "$DISARM_RESULT" > "$d/status" ;;
+      "crm-command arm-ha") printf '%s\n' "$ARM_RESULT" > "$d/status" ;;
+      *) exit 1 ;;
+    esac

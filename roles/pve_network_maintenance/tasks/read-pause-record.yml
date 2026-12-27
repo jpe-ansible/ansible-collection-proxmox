@@ -1,0 +1,28 @@
+---
+- name: Look for the maintenance pause record
+  ansible.builtin.stat:
+    path: "{{ pve_network_maintenance_state_file }}"
+  register: pve_network_maintenance_state_stat
+
+- name: Read the maintenance pause record
+  ansible.builtin.slurp:
+    src: "{{ pve_network_maintenance_state_file }}"
+  register: pve_network_maintenance_state_raw
+  when: pve_network_maintenance_state_stat.stat.exists
+
+- name: Decode the maintenance pause record
+  ansible.builtin.set_fact:
+    "{{ pve_network_maintenance_pause_record_fact }}": >-
+      {{ (pve_network_maintenance_state_raw.content | b64decode | from_json)['enabled_job_ids']
+         if pve_network_maintenance_state_stat.stat.exists else [] }}
+
+- name: Refuse an invalid maintenance pause record
+  ansible.builtin.assert:
+    that:
+      - pve_network_maintenance_record is sequence
+      - pve_network_maintenance_record is not string
+      - pve_network_maintenance_record is not mapping
+      - pve_network_maintenance_record | reject('string') | list | length == 0
+    quiet: true
+  vars:
+    pve_network_maintenance_record: "{{ lookup('ansible.builtin.vars', pve_network_maintenance_pause_record_fact) }}"

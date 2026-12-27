@@ -1,0 +1,33 @@
+---
+- name: Clear the command log for this drain case
+  ansible.builtin.copy:
+    dest: "{{ maintenance_log }}"
+    content: ""
+    mode: "0600"
+
+- name: Require a rollback when a task or replication process stays active
+  block:
+    - name: Pause only the selected new job during the open window
+      ansible.builtin.include_role:
+        name: pve_network_maintenance
+      vars:
+        pve_network_maintenance_fixture_current_jobs: "{{ maintenance_paused + [{'id': 'new', 'enabled': 1}, {'id': 'excluded', 'enabled': 1}] }}"
+        pve_network_maintenance_fixture_tasks: "{{ maintenance_drain.tasks | default([]) }}"
+        pve_network_maintenance_fixture_replication: "{{ maintenance_drain.replication | default([]) }}"
+        pve_network_maintenance_backup_job_id_filter: [new]
+
+    - name: Reject a successful drain on the busy fixture
+      ansible.builtin.fail:
+        msg: A drain completed with work still running.
+  rescue:
+    - name: Require the expected timeout, exact rollback and intact previous record
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.name == 'Fail the run because the backup tasks did not drain in time'
+          - >-
+            (pve_network_maintenance_drain_raw if maintenance_drain.gate == 'tasks'
+             else pve_network_maintenance_replication_drain_raw) is failed
+          - maintenance_writes == ['set /cluster/backup/new --enabled 0', 'set /cluster/backup/new --enabled 1']
+          - >-
+            (maintenance_record is not exists) if maintenance_drain.fresh | default(false)
+            else maintenance_ids == ['job-int', 'job-str']

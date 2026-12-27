@@ -1,0 +1,154 @@
+---
+- name: Verify maintenance controls with local commands and a private pause record
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars_files:
+    - pve_network_maintenance/maintenance_fixtures.yml
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    pve_cluster_primary_host: "{{ inventory_hostname }}"
+    pve_network_maintenance_phase: pre
+    pve_network_maintenance_state_dir: "{{ test_bin.path }}/state"
+    pve_network_maintenance_state_owner: "{{ lookup('ansible.builtin.pipe', 'id -un') }}"
+    pve_network_maintenance_state_group: "{{ lookup('ansible.builtin.pipe', 'id -gn') }}"
+    pve_network_maintenance_drain_timeout: 1
+    pve_network_maintenance_drain_delay: 1
+    pve_network_maintenance_disarm_timeout: 1
+    pve_network_maintenance_disarm_delay: 1
+    pve_network_maintenance_quorum_timeout: 1
+    pve_network_maintenance_quorum_delay: 1
+    pve_network_maintenance_replication_timeout: 1
+    pve_network_maintenance_replication_delay: 1
+    maintenance_record: "{{ pve_network_maintenance_state_dir }}/state.json"
+    maintenance_log: "{{ test_bin.path }}/commands.log"
+    maintenance_lines: "{{ lookup('ansible.builtin.file', maintenance_log).splitlines() }}"
+    maintenance_writes: "{{ maintenance_lines | select('match', '^(set |ha-manager crm-command )') | list }}"
+    maintenance_ids: "{{ (lookup('ansible.builtin.file', maintenance_record) | from_json).enabled_job_ids }}"
+    maintenance_environment:
+      PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+      CLUSTER: "{{ pve_network_maintenance_fixture_cluster | default(maintenance_ready) | to_json }}"
+      RESOURCES: "{{ {'resources': [{'sid': 'vm:100', 'state': pve_network_maintenance_fixture_resource | default('started')}]} | to_json }}"
+      JOBS: "{{ pve_network_maintenance_fixture_current_jobs | default(maintenance_jobs) | to_json }}"
+      TASKS: "{{ pve_network_maintenance_fixture_tasks | default([]) | to_json }}"
+      REPLICATION: "{{ pve_network_maintenance_fixture_replication | default([]) | to_json }}"
+      DISARM_RESULT: "{{ pve_network_maintenance_fixture_after_disarm | default(maintenance_disarmed) }}"
+      ARM_RESULT: "{{ pve_network_maintenance_fixture_after_arm | default(maintenance_armed) }}"
+  tasks:
+    - name: Run the prepared preview under the actual check-mode flag
+      ansible.builtin.include_role:
+        name: pve_network_maintenance
+        apply:
+          environment: "{{ maintenance_environment }}"
+      when: ansible_check_mode
+
+    - name: Check post-phase readiness during a preview without waiting for recovery
+      ansible.builtin.include_tasks:
+        file: pve_network_maintenance/reject_maintenance.yml
+        apply:
+          environment: "{{ maintenance_environment }}"
+      when: ansible_check_mode
+      loop_control:
+        loop_var: maintenance_case
+      loop:
+        - phase: post
+          cluster: "{{ maintenance_no_quorum }}"
+          gate: Refuse to re-arm unless the cluster is quorate with every node online
+        - phase: post
+          cluster: "{{ maintenance_offline }}"
+          gate: Refuse to re-arm unless the cluster is quorate with every node online
+
+    - name: Finish the check-mode invocation
+      ansible.builtin.meta: end_play
+      when: ansible_check_mode
+
+    - name: Create a private command directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Exercise the maintenance window
+      environment: "{{ maintenance_environment }}"
+      block:
+        - name: Install the maintenance stand-ins
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_commands: "{{ maintenance_commands }}"
+
+        - name: Start with armed fencing
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/status"
+            content: "{{ maintenance_armed }}"
+            mode: "0600"
+
+        - name: Verify the fencing and resource manager matchers
+          ansible.builtin.include_tasks: pve_network_maintenance/verify_status_matchers.yml
+          loop_control:
+            loop_var: maintenance_status
+          loop:
+            - {text: "{{ maintenance_armed }}", armed: true, disarmed: false, idle: false}
+            - {text: "{{ maintenance_disarmed }}", armed: false, disarmed: true, idle: true}
+            - {text: "fencing standby", armed: false, disarmed: false, idle: true}
+            - text: |-
+                lrm first (idle, released)
+                lrm second (active, armed)
+                fencing disarming
+              armed: false
+              disarmed: false
+              idle: false
+
+        - name: Check refusals before any maintenance writes
+          ansible.builtin.include_tasks: pve_network_maintenance/reject_maintenance.yml
+          loop_control:
+            loop_var: maintenance_case
+          loop:
+            - {phase: invalid, gate: Require a declared maintenance phase}
+            - {config: "", gate: Require a single declared config host in this play}
+            - {config: excluded, gate: Require a single declared config host in this play}
+            - {directory: "", gate: Require a state directory and a separate pause record path}
+            - {directory: /, gate: Require a state directory and a separate pause record path}
+            - {file: "", gate: Require a state directory and a separate pause record path}
+            - {file: "{{ pve_network_maintenance_state_dir }}", gate: Require a state directory and a separate pause record path}
+            - {cluster: "{{ maintenance_no_quorum }}", gate: "{{ maintenance_members_gate }}"}
+            - {cluster: "{{ maintenance_offline }}", gate: "{{ maintenance_members_gate }}"}
+            - {cluster: [{type: cluster, quorate: 1}], gate: "{{ maintenance_members_gate }}"}
+            - {resource: recover, gate: "{{ maintenance_ha_gate }}"}
+            - {resource: fence, gate: "{{ maintenance_ha_gate }}"}
+            - {resource: error, gate: "{{ maintenance_ha_gate }}"}
+          vars:
+            maintenance_members_gate: Refuse to open the window unless the cluster is quorate with every node online
+            maintenance_ha_gate: Refuse to open the window while an HA resource is fenced, recovering, or in error
+
+        - name: Require no backup or HA writes during refusals
+          ansible.builtin.assert:
+            that:
+              - maintenance_writes == []
+              - maintenance_record is not exists
+
+        - name: Verify check mode and opening the window
+          ansible.builtin.include_tasks: pve_network_maintenance/verify_pre_window.yml
+
+        - name: Exercise both kinds of active task and the replication process guard
+          ansible.builtin.include_tasks: pve_network_maintenance/verify_pre_window_drain.yml
+          loop_control:
+            loop_var: maintenance_drain
+          loop:
+            - {tasks: [{type: vzdump}], gate: tasks}
+            - {tasks: [{type: vzreplication}], gate: tasks}
+            - {replication: [{pid: 42}], gate: replication}
+
+        - name: Verify re-arming, backup recovery and replication
+          ansible.builtin.include_tasks: pve_network_maintenance/verify_post_window.yml
+          vars:
+            pve_network_maintenance_phase: post
+
+        - name: Roll back a failed first pause without leaving a record
+          ansible.builtin.include_tasks: pve_network_maintenance/verify_pre_window_drain.yml
+          vars:
+            maintenance_drain: {tasks: [{type: vzdump}], gate: tasks, fresh: true}
+      always:
+        - name: Remove only the temporary command directory
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent

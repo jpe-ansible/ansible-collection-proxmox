@@ -1,0 +1,26 @@
+---
+- name: Verify a specific maintenance refusal
+  block:
+    - name: Run the maintenance phase against the invalid fixture
+      ansible.builtin.include_role:
+        name: pve_network_maintenance
+        apply:
+          check_mode: "{{ ansible_check_mode or maintenance_case.directory is defined or maintenance_case.file is defined }}"
+      vars:
+        pve_network_maintenance_phase: "{{ maintenance_case.phase | default('pre') }}"
+        pve_network_maintenance_config_host: "{{ maintenance_case.config | default(inventory_hostname) }}"
+        pve_network_maintenance_state_dir: "{{ maintenance_case.directory | default(test_bin.path ~ '/state') }}"
+        pve_network_maintenance_state_file: "{{ maintenance_case.file | default(test_bin.path ~ '/state/state.json') }}"
+        pve_network_maintenance_fixture_cluster: "{{ maintenance_case.cluster | default(maintenance_ready) }}"
+        pve_network_maintenance_fixture_resource: "{{ maintenance_case.resource | default('started') }}"
+        pve_network_maintenance_fixture_after_disarm: "{{ maintenance_case.disarm | default(maintenance_disarmed) }}"
+        pve_network_maintenance_fixture_after_arm: "{{ maintenance_case.arm | default(maintenance_armed) }}"
+        pve_network_maintenance_fixture_replication: "{{ maintenance_case.replication | default([]) }}"
+
+    - name: Reject a successful maintenance run
+      ansible.builtin.fail:
+        msg: The role accepted an unsafe maintenance request.
+  rescue:
+    - name: Verify which gate stopped the operation
+      ansible.builtin.assert:
+        that: ansible_failed_task.name == maintenance_case.gate
