@@ -1,0 +1,25 @@
+---
+- name: Confirm the default role is inert
+  ansible.builtin.include_role:
+    name: "{{ test_role_name }}"
+
+- name: Assert the inert contract
+  ansible.builtin.assert:
+    that: test_evidence_dir is not exists
+
+- name: Check the node contract with role defaults
+  block:
+    - name: Run preflight without explicit nodes
+      ansible.builtin.include_role:
+        name: "{{ test_role_name }}"
+        tasks_from: preflight_contract
+
+    - name: Reject implicit node selection
+      ansible.builtin.fail:
+        msg: Preflight accepted an implicit node.
+  rescue:
+    - name: Assert unset node variables fail closed
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.name == 'Require an explicitly named source, target and staging host'
+          - ansible_failed_result.assertion is defined

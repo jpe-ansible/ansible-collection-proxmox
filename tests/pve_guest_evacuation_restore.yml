@@ -27,7 +27,15 @@
         inputs: {source_node: source, target_node: " ", staging_host: stage}
       - file: preflight_contract
         guard: Validate the exact restore-only invocation
-        inputs: {target_node: other}
+        inputs:
+          enabled: true
+          source_node: source
+          target_node: other
+          staging_host: stage
+          archive_run_id: archive
+          run_id: restore
+          expected_vmid: '101'
+          expected_guest_type: qemu
       - file: preflight_contract
         guard: Validate the exact restore-only invocation
         inputs: "{{ test_request | combine({'result_evidence_path': '/records/restore-../other.json'}) }}"
@@ -122,9 +130,11 @@
               - {item: result.json, stat: {exists: true}}
               - {item: result.json.tmp, stat: {exists: true}}
   tasks:
-    - name: Confirm the default role is inert
-      ansible.builtin.include_role:
-        name: pve_guest_evacuation_restore
+    - name: Verify inert and unset node contracts
+      ansible.builtin.include_tasks: tasks/evacuation_contract.yml
+      vars:
+        test_evidence_dir: "{{ playbook_dir }}/{{ test_role_name }}-evidence"
+        pve_guest_evacuation_restore_evidence_dir: "{{ test_evidence_dir }}"
 
     - name: Exercise the role assertions with local fixtures
       ansible.builtin.include_tasks: tasks/guest_guards.yml

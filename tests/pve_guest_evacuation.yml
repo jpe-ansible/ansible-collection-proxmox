@@ -11,11 +11,14 @@
         guard: Reject unimplemented evacuation phases
         inputs: {phase: probe}
       - file: preflight_contract
+        guard: Reject unimplemented evacuation phases
+        inputs: {phase: cutover}
+      - file: preflight_contract
         guard: Require an explicitly named source, target and staging host
         inputs: {source_node: localhost, target_node: " ", staging_host: stage}
       - file: preflight_contract
         guard: Validate archive invocation
-        inputs: {source_node: wrong}
+        inputs: {source_node: wrong, target_node: target, staging_host: stage, guest_vmid: '101', run_id: archive}
       - file: preflight_checks
         guard: Fail when an evacuation node has ZFS snapshots
         inputs: {snapshots: {results: [{item: target, stdout: "tank@backup"}]}}
@@ -69,12 +72,22 @@
         guard: Assert archive configuration was extracted
         inputs: {archive_config: {stdout: ""}, archive_volid: sample}
   tasks:
-    - name: Confirm the default role is inert
-      ansible.builtin.include_role:
-        name: pve_guest_evacuation
+    - name: Verify inert and unset node contracts
+      ansible.builtin.include_tasks: tasks/evacuation_contract.yml
+      vars:
+        test_evidence_dir: "{{ playbook_dir }}/{{ test_role_name }}-evidence"
+        pve_guest_evacuation_evidence_dir: "{{ test_evidence_dir }}"
 
     - name: Exercise the role assertions with local fixtures
       ansible.builtin.include_tasks: tasks/guest_guards.yml
+
+    - name: Permit a managed Proxmox LXC volume
+      ansible.builtin.include_role:
+        name: pve_guest_evacuation
+        tasks_from: resource_gates
+      vars:
+        pve_guest_evacuation_guest_type: lxc
+        pve_guest_evacuation_config: {mp0: "store:vm-101-disk-0,mp=/srv/data"}
 
     - name: Verify external resource refusals
       ansible.builtin.include_tasks: tasks/archive_resource.yml
