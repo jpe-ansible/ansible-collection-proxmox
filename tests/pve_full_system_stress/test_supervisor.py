@@ -71,7 +71,7 @@ def test_stage_outcome(tmp_path, reason, settings):
             settings.get("previous", ""), future, "fixture", "", str(lock), str(guards),
             settings.get("ecc", "false"), *settings.get("args", ["--component", "", "true"]),
         ],
-        cwd=tmp_path, capture_output=True, text=True, timeout=10,
+        cwd=tmp_path, check=False, capture_output=True, text=True, timeout=10,
         env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}",
              "LIBRARY": str(FILES / "pve_full_system_stress_guards.sh")},
     )

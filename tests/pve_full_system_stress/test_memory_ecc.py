@@ -90,6 +90,7 @@ class MemoryEcc(unittest.TestCase):
             result = subprocess.run(
                 command,
                 env=env,
+                check=False,
                 capture_output=True,
                 text=True,
             )
@@ -125,6 +126,7 @@ guard_sample
 """
         return subprocess.run(
             ["bash", "-c", harness, "guard-sample", str(GUARDS)],
+            check=False,
             capture_output=True,
             text=True,
         )
@@ -157,6 +159,7 @@ guard_sample
             result = subprocess.run(
                 ["ansible-playbook", str(VERIFY_EDAC), "-i", "localhost,", "-c", "local"],
                 env=env,
+                check=False,
                 capture_output=True,
                 text=True,
             )
