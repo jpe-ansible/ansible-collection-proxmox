@@ -1,6 +1,0 @@
----
-- name: Converge inert bulk data comparison role
-  hosts: all
-  connection: local
-  gather_facts: false
-  roles: [pve_bulk_data_compare]

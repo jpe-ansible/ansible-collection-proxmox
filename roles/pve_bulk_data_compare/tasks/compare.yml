@@ -26,15 +26,18 @@
 
     - name: Generate the deterministic source manifest outside the dataset
       ansible.builtin.script:
+        executable: python3
         cmd: "manifest.py {{ pve_bulk_data_compare_source_path | quote }} {{ pve_bulk_data_compare_source_manifest | quote }}"
 
     - name: Generate the deterministic target manifest outside the dataset
       ansible.builtin.script:
+        executable: python3
         cmd: "manifest.py {{ pve_bulk_data_compare_target_path | quote }} {{ pve_bulk_data_compare_target_manifest | quote }}"
       delegate_to: "{{ pve_bulk_data_compare_target_node }}"
 
     - name: Compare manifests and publish classified evidence atomically
       ansible.builtin.script:
+        executable: python3
         cmd: >-
           compare.py {{ pve_bulk_data_compare_evidence_source_manifest | quote }}
           {{ pve_bulk_data_compare_evidence_target_manifest | quote }}
