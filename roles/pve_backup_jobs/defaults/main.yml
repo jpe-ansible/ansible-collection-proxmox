@@ -1,0 +1,60 @@
+---
+
+pve_backup_jobs_manage: false
+
+pve_backup_jobs_config_host: ""
+
+pve_backup_jobs_jobs: []
+
+pve_backup_jobs_tofu_guest_map: >-
+  {{ ((hostvars['localhost'].tofu_data | default({})).get('containers', {}))
+     | combine((hostvars['localhost'].tofu_data | default({})).get('vms', {}))
+     | combine((hostvars['localhost'].tofu_data | default({})).get('docker_vms', {}))
+     | combine((hostvars['localhost'].tofu_data | default({})).get('splunk_vm', {})) }}
+
+pve_backup_jobs_pbs_guest_vmid: >-
+  {{ ((pve_backup_jobs_tofu_guest_map.values() | list)
+      + (((hostvars['localhost'] | default({})).tofu_data | default({}))
+         .get('containers', {}).values() | list))
+     | selectattr('fqdn', 'defined')
+     | selectattr('fqdn', 'equalto', pve_backup_jobs_pbs_server)
+     | map(attribute='vmid') | map('int') | first | default(0) }}
+
+pve_backup_jobs_manage_mount_flags: false
+
+pve_backup_jobs_local_vmids: >-
+  {{ (containers_from_tofu | default({})) | dict2items
+     | selectattr('value.node', 'defined')
+     | selectattr('value.node', 'equalto', pve_backup_jobs_this_pve_node)
+     | selectattr('value.ansible_pct_vmid', 'defined')
+     | map(attribute='value.ansible_pct_vmid') | list }}
+
+pve_backup_jobs_this_pve_node: "{{ proxmox_node_name | default(inventory_hostname) }}"
+
+pve_backup_jobs_default_mode: snapshot
+pve_backup_jobs_default_compress: zstd
+
+pve_backup_jobs_default_pbs_change_detection_mode: metadata
+
+pve_backup_jobs_default_lockwait: 1200
+
+pve_backup_jobs_default_lockwait_stop: 270
+
+pve_backup_jobs_default_prune: keep-all=1
+
+pve_backup_jobs_prune_unmanaged: false
+
+pve_backup_jobs_storage_id: ""
+
+pve_backup_jobs_pbs_server: ""
+
+pve_backup_jobs_pbs_node: ""
+
+pve_backup_jobs_storage_nodes: "{{ groups.get('proxmox', []) | map('extract', hostvars, 'proxmox_node_name') | list }}"
+
+pve_backup_jobs_bao_addr: >-
+  {{ lookup('ansible.builtin.env', 'BAO_ADDR')
+     | default(lookup('ansible.builtin.env', 'VAULT_ADDR') | default('', true), true) }}
+pve_backup_jobs_bao_token: "{{ lookup('ansible.builtin.env', 'BAO_TOKEN') | default('', true) }}"
+pve_backup_jobs_bao_kv_mount: secret
+pve_backup_jobs_pbs_secret_path: ""

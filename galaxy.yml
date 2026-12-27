@@ -10,6 +10,7 @@ license:
   - Apache-2.0
 dependencies:
   community.general: ">=10.0.0"
+  community.hashi_vault: ">=7.1.0"
 tags:
   - infrastructure
   - linux

@@ -1,0 +1,105 @@
+---
+# ---------------------------------------------------------------------------
+# Which LXC mount points get backup=1. vzdump skips a mount with no backup
+# flag and still exits 0, so the guest reads as covered while only its rootfs
+# is in the archive.
+#
+# Includes the ROLE's own derivation rather than restating its expressions, so
+# a drift in the role fails here instead of passing against a stale copy.
+# ---------------------------------------------------------------------------
+- name: Verify the unflagged-mount scope
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  vars:
+    pve_backup_jobs_mount_flag_exclude_vmids: [204]
+    pve_backup_jobs_unflagged_mounts: [{vmid: 204, key: mp1, value: stale}]
+    # Shaped like the registered result of `pct config` per guest.
+    pve_backup_jobs_ct_configs:
+      results:
+        - item: 201
+          stdout_lines:
+            - "hostname: example"
+            - "rootfs: store:subvol-201-disk-0,size=8G"
+            # No backup flag at all: the case being fixed.
+            - "mp0: store:subvol-201-disk-3,mp=/opt/example,size=80G"
+        - item: 202
+          stdout_lines:
+            # Already flagged: must not be touched.
+            - "mp0: store:subvol-202-disk-3,mp=/var/lib/postgresql,size=60G,backup=1"
+        - item: 203
+          stdout_lines:
+            # Explicit backup=0 is a DECISION, left alone.
+            - "mp0: /srv/data,mp=/data,backup=0"
+            # Read-only bind mount: excluded.
+            - "mp1: /var/lib/vz/template/iso,mp=/iso,ro=1"
+        - item: 204
+          stdout_lines:
+            # Unflagged, but the vmid is excluded by declaration.
+            - "mp0: store:subvol-204-disk-0,mp=/data,size=10G"
+
+  tasks:
+    - name: Derive the scope
+      ansible.builtin.include_tasks: ../../roles/pve_backup_jobs/tasks/mount_flags_scope.yml
+
+    - name: Assert only the genuinely unflagged, non-excluded mount is selected
+      ansible.builtin.assert:
+        that:
+          - (pve_backup_jobs_unflagged_mounts | default([])) | length == 1
+          - pve_backup_jobs_unflagged_mounts[0].vmid == 201
+          - pve_backup_jobs_unflagged_mounts[0].key == 'mp0'
+          - "'backup=' not in pve_backup_jobs_unflagged_mounts[0].value"
+          - "pve_backup_jobs_unflagged_mounts[0].value == 'store:subvol-201-disk-3,mp=/opt/example,size=80G'"
+        fail_msg: >-
+          wrong scope: {{ pve_backup_jobs_unflagged_mounts | default([]) }}
+        success_msg: >-
+          selects the mount with no flag; skips one already backup=1, one
+          explicitly backup=0, a read-only bind mount, and an excluded vmid.
+          The captured value is the mount verbatim, so the pct set that appends
+          ",backup=1" cannot drop an existing option.
+
+    - name: Create a location for the command records
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Exercise the mount flag writer
+      environment:
+        PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Provide protected local container configurations
+          ansible.builtin.include_tasks: ../tasks/stand_ins.yml
+          vars:
+            test_commands:
+              pct: |-
+                case "$1" in
+                  config)
+                    echo "protection: 1"
+                    echo "mp0: store:volume,mp=/data,size=8G"
+                    echo "mp1: /srv/input,mp=/input,ro=1"
+                    echo "mp2: /srv/output,mp=/output,backup=0" ;;
+                  set) echo "$*" >> {{ test_bin.path }}/changes ;;
+                  *) exit 1 ;;
+                esac
+
+        - name: Set the missing backup flag
+          ansible.builtin.include_role:
+            name: pve_backup_jobs
+          vars:
+            pve_backup_jobs_manage_mount_flags: true
+            pve_backup_jobs_mount_flag_guests: [example]
+            pve_backup_jobs_local_vmids: [201, 204]
+
+        - name: Require the original mount options and protection to survive
+          ansible.builtin.assert:
+            that:
+              - >-
+                lookup('ansible.builtin.file', test_bin.path ~ '/changes').splitlines() ==
+                ['set 201 --protection 0', 'set 201 --mp0 store:volume,mp=/data,size=8G,backup=1', 'set 201 --protection 1']
+      always:
+        - name: Remove the fixture commands
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent
