@@ -12,6 +12,7 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [pve_disk_inventory](roles/pve_disk_inventory/README.md) | Reads physical drives and optionally publishes a combined inventory |
 | [pve_host_network](roles/pve_host_network/README.md) | Checks management routing, stages a pinned bridge uplink and manages routed interfaces |
 | [pve_network_maintenance](roles/pve_network_maintenance/README.md) | Coordinates fencing and backup pauses during network maintenance |
+| [pve_cluster](roles/pve_cluster/README.md) | Creates or joins declared cluster members and verifies primary quorum and votes |
 | [protected_pct_set](roles/protected_pct_set/README.md) | Runs one `pct set` and keeps the protection of the container |
 | [container_start](roles/container_start/README.md) | Start approved LXC services on their live nodes |
 | [guest_power](roles/guest_power/README.md) | Control power for one guest or a selected node |
@@ -32,7 +33,7 @@ collections:
     version: v0.1.0
 ```
 
-It needs `community.general`, see [requirements.yml](requirements.yml).
+Install `community.general` and `community.proxmox` from [requirements.yml](requirements.yml).
 
 Or build and install from a local checkout:
 

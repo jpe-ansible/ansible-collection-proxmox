@@ -1,0 +1,126 @@
+---
+- name: Verify membership and quorum decisions without a cluster
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    ansible_facts: {virtualization_type: kvm}
+    pve_cluster_api_host: fixture
+    pve_cluster_api_user: fixture
+    pve_cluster_api_token_id: ""
+    pve_cluster_api_token_secret: ""
+    pve_cluster_api_validate_certs: true
+    pve_cluster_link0: local-link
+    cluster_members_gate: Refuse to run against a host outside the allow-list
+    cluster_primary_gate: Require the declared primary and a consistent membership action
+    cluster_join_gate: Validate secondary join parameters are present
+    cluster_target_gate: Require a cluster link and API target before membership changes
+    cluster_quorum_gate: Assert the cluster reports quorum from the primary
+    cluster_vote_gate: Assert no stale two_node or expected_votes override remains
+    cluster_ready:
+      cluster_status:
+        - {type: node, quorate: false}
+        - {type: cluster, quorate: true}
+  tasks:
+    - name: Require an explicit opt-in even in Docker
+      vars:
+        ansible_facts: {virtualization_type: docker}
+      block:
+        - name: Invoke the disabled role with default membership settings
+          ansible.builtin.include_role:
+            name: pve_cluster
+
+        - name: Reject default activation
+          ansible.builtin.fail:
+            msg: The role ran without explicit permission.
+      rescue:
+        - name: Require the enablement gate
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Refuse to run unless explicitly enabled'
+
+    - name: Check each refusal before a membership operation
+      ansible.builtin.include_tasks: pve_cluster/reject_membership.yml
+      loop_control:
+        loop_var: cluster_case
+      loop:
+        - {members: [], gate: "{{ cluster_members_gate }}"}
+        - {members: [other], gate: "{{ cluster_members_gate }}"}
+        - {members: "prefix-{{ inventory_hostname }}", gate: "{{ cluster_members_gate }}"}
+        - {members: {other: true}, gate: "{{ cluster_members_gate }}"}
+        - {primary: "", gate: "{{ cluster_primary_gate }}"}
+        - {role: secondary, gate: "{{ cluster_primary_gate }}"}
+        - {primary: other, role: primary, gate: "{{ cluster_primary_gate }}"}
+        - {name: "", gate: Validate primary has a cluster name}
+        - {primary: other, master: "", gate: "{{ cluster_join_gate }}"}
+        - {primary: other, fingerprint: "", gate: "{{ cluster_join_gate }}"}
+        - {link: "", gate: "{{ cluster_target_gate }}"}
+        - {api: "", gate: "{{ cluster_target_gate }}"}
+
+    - name: Accept a complete secondary preflight without calling the API
+      ansible.builtin.include_role:
+        name: pve_cluster
+        tasks_from: preflight
+      vars:
+        pve_cluster_enabled: true
+        pve_cluster_member_hosts: ["{{ inventory_hostname }}"]
+        pve_cluster_primary_host: other
+        pve_cluster_master_ip: primary-link
+        pve_cluster_fingerprint: fixture
+
+    - name: Create an isolated vote configuration directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Verify the primary with fixture status and vote configuration
+      environment:
+        PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Point the read-only vote probe at the fixture
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_commands:
+              grep: 'exec /usr/bin/grep "$1" "$2" {{ test_bin.path | quote }}/corosync.conf'
+
+        - name: Reject missing quorum, unreadable files and vote overrides
+          ansible.builtin.include_tasks: pve_cluster/reject_votes.yml
+          loop_control:
+            loop_var: cluster_probe
+          loop:
+            - {status: {}, gate: "{{ cluster_quorum_gate }}"}
+            - {status: {cluster_status: [{type: node, quorate: true}]}, gate: "{{ cluster_quorum_gate }}"}
+            - {status: {cluster_status: [{type: cluster, quorate: 0}]}, gate: "{{ cluster_quorum_gate }}"}
+            - {gate: Read corosync for stale vote overrides}
+            - {config: "two_node: 1", gate: "{{ cluster_vote_gate }}"}
+            - {config: "expected_votes: 2", gate: "{{ cluster_vote_gate }}"}
+
+        - name: Supply a configuration without vote overrides
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/corosync.conf"
+            content: "quorum { provider: corosync_votequorum }"
+            mode: "0600"
+
+        - name: Accept quorum with unmodified votes
+          ansible.builtin.include_role:
+            name: pve_cluster
+            tasks_from: verify
+          vars:
+            pve_cluster_status: "{{ cluster_ready }}"
+      always:
+        - name: Remove the vote probe and fixture
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent
+
+    - name: Exercise both membership paths under the Docker guard
+      ansible.builtin.include_tasks: pve_cluster/check_container.yml
+      vars:
+        ansible_facts: "{{ {'virtualization_type': 'docker'} if cluster_action == 'primary' else {} }}"
+        ansible_virtualization_type: "{{ 'docker' if cluster_action == 'secondary' else '' }}"
+        pve_cluster_api_host: ""
+        pve_cluster_primary_host: "{{ inventory_hostname if cluster_action == 'primary' else 'other' }}"
+      loop_control:
+        loop_var: cluster_action
+      loop: [primary, secondary]

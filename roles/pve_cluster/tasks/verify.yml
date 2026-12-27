@@ -1,0 +1,24 @@
+---
+- name: Assert the cluster reports quorum from the primary
+  ansible.builtin.assert:
+    that:
+      - >-
+        pve_cluster_status.cluster_status | default([])
+        | selectattr('type', 'equalto', 'cluster')
+        | map(attribute='quorate', default=0) | map('int') | list == [1]
+    fail_msg: Cluster did not report quorum after formation.
+    success_msg: Cluster is quorate.
+
+- name: Read corosync for stale vote overrides
+  ansible.builtin.command: grep -E 'two_node|expected_votes' /etc/pve/corosync.conf
+  register: pve_cluster_corosync_overrides
+  changed_when: false
+  check_mode: false
+  failed_when: pve_cluster_corosync_overrides.rc not in [0, 1]
+
+- name: Assert no stale two_node or expected_votes override remains
+  ansible.builtin.assert:
+    that:
+      - pve_cluster_corosync_overrides.rc == 1
+      - pve_cluster_corosync_overrides.stdout | trim | length == 0
+    fail_msg: Remove the two_node or expected_votes override before relying on cluster fencing.

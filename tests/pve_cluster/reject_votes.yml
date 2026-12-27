@@ -1,0 +1,24 @@
+---
+- name: Set the vote override for this probe
+  ansible.builtin.copy:
+    dest: "{{ test_bin.path }}/corosync.conf"
+    content: "{{ cluster_probe.config }}"
+    mode: "0600"
+  when: cluster_probe.config is defined
+
+- name: Verify the primary refuses unsafe votes
+  block:
+    - name: Check quorum and Corosync votes
+      ansible.builtin.include_role:
+        name: pve_cluster
+        tasks_from: verify
+      vars:
+        pve_cluster_status: "{{ cluster_probe.status | default(cluster_ready) }}"
+
+    - name: Reject unverified votes
+      ansible.builtin.fail:
+        msg: Invalid quorum or vote configuration was accepted.
+  rescue:
+    - name: Require the intended quorum or vote gate
+      ansible.builtin.assert:
+        that: ansible_failed_task.name == cluster_probe.gate

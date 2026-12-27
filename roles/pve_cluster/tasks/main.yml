@@ -1,0 +1,45 @@
+---
+- name: Run preflight safety gates
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [pve_cluster]
+
+- name: Manage cluster membership outside Docker
+  when: not pve_cluster_in_container
+  tags: [pve_cluster]
+  module_defaults:
+    group/community.proxmox.proxmox:
+      api_host: "{{ pve_cluster_api_host }}"
+      api_user: "{{ pve_cluster_api_user }}"
+      api_token_id: "{{ pve_cluster_api_token_id | default(omit, true) }}"
+      api_token_secret: "{{ pve_cluster_api_token_secret | default(omit, true) }}"
+      validate_certs: "{{ pve_cluster_api_validate_certs }}"
+  block:
+    - name: Create the cluster on the primary node
+      community.proxmox.proxmox_cluster:
+        state: present
+        cluster_name: "{{ pve_cluster_name }}"
+        link0: "{{ pve_cluster_link0 }}"
+        link1: "{{ pve_cluster_link1 | default(omit, true) }}"
+      no_log: true
+      when: pve_cluster_role == 'primary'
+
+    - name: Join secondary node to the cluster
+      community.proxmox.proxmox_cluster:
+        state: present
+        master_ip: "{{ pve_cluster_master_ip }}"
+        fingerprint: "{{ pve_cluster_fingerprint }}"
+        link0: "{{ pve_cluster_link0 }}"
+        link1: "{{ pve_cluster_link1 | default(omit, true) }}"
+      no_log: true
+      when: pve_cluster_role != 'primary'
+
+    - name: Read cluster status for verification
+      community.proxmox.proxmox_cluster_status_info:
+      register: pve_cluster_status
+      changed_when: false
+      no_log: true
+      when: pve_cluster_role == 'primary'
+
+    - name: Verify primary quorum and vote configuration
+      ansible.builtin.import_tasks: verify.yml
+      when: pve_cluster_role == 'primary'

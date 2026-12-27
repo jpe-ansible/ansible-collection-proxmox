@@ -26,6 +26,9 @@
 - name: Verify network maintenance, rollback and recovery
   ansible.builtin.import_playbook: pve_network_maintenance.yml
 
+- name: Verify cluster formation and quorum guards
+  ansible.builtin.import_playbook: pve_cluster.yml
+
 - name: Verify container_start contracts
   ansible.builtin.import_playbook: container_start_contract.yml
 
