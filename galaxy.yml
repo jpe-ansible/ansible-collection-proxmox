@@ -28,6 +28,7 @@ build_ignore:
   - .gitleaksignore
   - .worktrees
   - .direnv
+  - .config
   - .github
   - molecule
   - .envrc
