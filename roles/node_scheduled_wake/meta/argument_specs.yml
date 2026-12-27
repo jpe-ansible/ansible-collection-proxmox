@@ -35,9 +35,9 @@ argument_specs:
         type: int
         default: 1800
       node_scheduled_wake_bmc_username:
-        description: IPMI user, read from IDRAC_USERNAME unless provided.
+        description: IPMI user.
         type: str
       node_scheduled_wake_bmc_password:
-        description: IPMI password, read from IDRAC_PASSWORD unless provided.
+        description: IPMI password.
         type: str
         no_log: true

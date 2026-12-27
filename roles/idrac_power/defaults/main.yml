@@ -2,9 +2,9 @@
 idrac_power_enabled: true
 idrac_power_autocycle: true
 idrac_power_action: status
+idrac_power_node_names: []
 idrac_power_controller: >-
-  {{ lookup('ansible.builtin.env', 'PROXMOX_VE_NODES')
-     | regex_findall('[A-Za-z0-9][A-Za-z0-9._-]*')
+  {{ idrac_power_node_names
      | reject('equalto', inventory_hostname)
      | reject('equalto', proxmox_node_name | default(inventory_hostname))
      | first | default(inventory_hostname) }}

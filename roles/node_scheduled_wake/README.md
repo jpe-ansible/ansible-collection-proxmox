@@ -18,8 +18,8 @@ Install one nonpersistent timer and one IPMI power-on service per requested targ
 ```
 
 Run this role on the machine that issues IPMI requests. An enabled target needs a unique unit name,
-a BMC endpoint, a schedule and credentials. Supply credentials through the role inputs or
-`IDRAC_USERNAME` and `IDRAC_PASSWORD`. The service reads its password from a root-only file.
+a BMC endpoint, a schedule and credentials. Supply credentials through the role
+inputs. The service reads its password from a root-only file.
 
 Targets without an override use the shared schedule. Missed triggers are never replayed.
 Docker renders files without installing ipmitool or starting timers.

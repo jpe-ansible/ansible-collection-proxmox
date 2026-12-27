@@ -17,8 +17,13 @@ argument_specs:
         type: str
         default: status
         choices: [status, "on", "off"]
+      idrac_power_node_names:
+        description: Names of all nodes, from which the role picks a controller.
+        type: list
+        elements: str
+        default: []
       idrac_power_controller:
-        description: Inventory identity for delegation, otherwise the first non-target entry in PROXMOX_VE_NODES.
+        description: Inventory identity for delegation, otherwise the first entry of idrac_power_node_names that is not the target.
         type: str
       idrac_power_bmc_host:
         description: BMC endpoint required for power actions and restore policy changes.

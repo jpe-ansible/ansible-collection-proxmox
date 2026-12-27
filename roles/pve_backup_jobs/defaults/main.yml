@@ -52,9 +52,7 @@ pve_backup_jobs_pbs_node: ""
 
 pve_backup_jobs_storage_nodes: "{{ groups.get('proxmox', []) | map('extract', hostvars, 'proxmox_node_name') | list }}"
 
-pve_backup_jobs_bao_addr: >-
-  {{ lookup('ansible.builtin.env', 'BAO_ADDR')
-     | default(lookup('ansible.builtin.env', 'VAULT_ADDR') | default('', true), true) }}
-pve_backup_jobs_bao_token: "{{ lookup('ansible.builtin.env', 'BAO_TOKEN') | default('', true) }}"
+pve_backup_jobs_bao_addr: ""
+pve_backup_jobs_bao_token: ""
 pve_backup_jobs_bao_kv_mount: secret
 pve_backup_jobs_pbs_secret_path: ""

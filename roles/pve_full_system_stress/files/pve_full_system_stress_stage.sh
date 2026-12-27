@@ -6,6 +6,8 @@ watch_gpu=$6 campaign_started_at=$7 gpu_vmids_csv=$8 llm_pattern=$9
 previous_stage=${10} future_stages_csv=${11} rpool=${12} scratch_file=${13}
 lock_path=${14} guard_script=${15}
 memory_ecc=${16}
+# The guard script, sourced below, reads these.
+export cpu_limit_c watch_gpu gpu_vmids_csv llm_pattern rpool
 shift 16
 log() {
   logger -t pve-full-system-stress -p "$1" -- \

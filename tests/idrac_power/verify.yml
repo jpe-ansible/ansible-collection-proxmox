@@ -20,6 +20,12 @@
           - idrac_power_action == 'status'
           - idrac_power_restore_policy == ''
 
+    - name: Select the first controller that is not the target under either name
+      ansible.builtin.assert:
+        that: idrac_power_controller == 'delegate'
+      vars:
+        idrac_power_node_names: [localhost, alternate, delegate]
+
     - name: Reject invalid power requests before delegation
       ansible.builtin.include_tasks: ../tasks/hardware_refusal.yml
       vars:

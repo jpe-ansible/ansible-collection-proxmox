@@ -20,10 +20,10 @@ argument_specs:
         type: str
         default: raised
       fan_control_bao_addr:
-        description: OpenBao endpoint, defaults to BAO_ADDR or VAULT_ADDR.
+        description: OpenBao endpoint.
         type: str
       fan_control_bao_token:
-        description: Read token, defaults to BAO_TOKEN.
+        description: Read token.
         type: str
         no_log: true
       fan_control_bao_kv_mount:

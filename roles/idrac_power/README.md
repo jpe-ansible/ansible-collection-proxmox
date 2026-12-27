@@ -21,7 +21,7 @@ Delegate IPMI operations to a separate controller and wait for the requested pow
 
 The default `status` action reports the state, faults and recent events. With no BMC endpoint it does nothing.
 Set `idrac_power_restore_policy` explicitly to manage AC recovery, including during status runs.
-The controller defaults to the first entry in `PROXMOX_VE_NODES` other than the inventory and node names of the target.
+The controller defaults to the first entry in `idrac_power_node_names` other than the inventory and node names of the target.
 
 Use `"on"` to wait for SSH or `"off"` for a graceful ACPI shutdown. The role never forces power off.
 The caller decides whether to include the role for automatic cycling using `idrac_power_autocycle` and its own target selection.
