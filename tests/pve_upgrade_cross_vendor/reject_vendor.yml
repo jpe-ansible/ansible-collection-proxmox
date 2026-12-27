@@ -1,0 +1,26 @@
+---
+- name: Check the strict affinity and CPU vendor guards
+  block:
+    - name: Try an unsafe drain plan
+      ansible.builtin.include_tasks: ../../roles/pve_upgrade/tasks/cross_vendor_plan.yml
+      vars:
+        pve_upgrade_cpu_vendors: {node-a: "{{ vendor_case.vendor }}", node-b: amd}
+        pve_upgrade_ha_rules:
+          - type: node-affinity
+            strict: "{{ vendor_case.strict | default(1) }}"
+            resources: vm:101
+            nodes: "{{ vendor_case.nodes }}"
+          - type: node-affinity
+            strict: "{{ 1 if vendor_case.guard == 'invalid_rules' else 0 }}"
+            resources: vm:101
+            nodes: node-a
+
+    - name: Fail on acceptance
+      ansible.builtin.fail:
+        msg: Accepted an unsafe plan
+  rescue:
+    - name: Require the intended drain guard
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.action == 'ansible.builtin.assert'
+          - vendor_case.guard in ansible_failed_result.results[0].assertion

@@ -1,0 +1,292 @@
+---
+- name: Start with the current deployment's declarations
+  ansible.builtin.set_fact:
+    pve_ha_affinity_rules: []
+    pve_ha_replication_rules: []
+    pve_ha_home_pin_entries: []
+    pve_ha_home_node_affinity_groups: []
+    pve_ha_node_affinity_reconciled: []
+
+- name: Resolve anti-affinity rule SID sets (HA-managed members only)
+  ansible.builtin.set_fact:
+    pve_ha_affinity_rules: >-
+      {{ pve_ha_affinity_rules | default([]) + [ {
+           'name': item.name,
+           'sids': ((item.hostnames | select('in', pve_ha_vmid_by_host)
+                     | map('extract', pve_ha_vmid_by_host) | map('string')
+                     | map('regex_replace', '^(.+)$', 'ct:\1') | list)
+                    | select('in', pve_ha_managed_sids) | list)
+         } ] }}
+  loop: "{{ pve_ha_anti_affinity_groups }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Read current HA rules
+  ansible.builtin.command: pvesh get /cluster/ha/rules --output-format json
+  register: pve_ha_rules_raw
+  changed_when: false
+  check_mode: false
+
+- name: Parse existing HA rule names
+  ansible.builtin.set_fact:
+    pve_ha_existing_rules: >-
+      {{ (pve_ha_rules_raw.stdout | from_json)
+         | map(attribute='rule') | list }}
+
+- name: Parse existing node-affinity rules with their resource lists
+  ansible.builtin.set_fact:
+    pve_ha_node_affinity_rules_raw: >-
+      {{ (pve_ha_rules_raw.stdout | from_json)
+         | selectattr('type', 'equalto', 'node-affinity') | list }}
+
+- name: Add anti-affinity (negative) rules for redundant pairs
+  ansible.builtin.command: >-
+    ha-manager rules add resource-affinity {{ item.name }}
+    --resources {{ item.sids | join(',') }}
+    --affinity negative
+    --comment 'pve_ha: keep {{ item.name }} members on separate nodes'
+  loop: "{{ pve_ha_affinity_rules }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - item.sids | length >= 2
+    - item.name not in pve_ha_existing_rules
+  changed_when: true
+
+- name: Enforce membership on existing anti-affinity rules
+  ansible.builtin.command: >-
+    ha-manager rules set resource-affinity {{ item.name }}
+    --resources {{ item.sids | join(',') }}
+    --affinity negative
+  loop: "{{ pve_ha_affinity_rules }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - item.sids | length >= 2
+    - item.name in pve_ha_existing_rules
+  changed_when: false
+
+- name: Resolve the current node set of the legacy-named replication rule (if any)
+  ansible.builtin.set_fact:
+    pve_ha_legacy_replication_rule_pair_key: >-
+      {{ ((pve_ha_rules_raw.stdout | from_json)
+          | selectattr('rule', 'equalto', pve_ha_replication_affinity_rule) | list
+          | map(attribute='nodes') | first | default('', true))
+         | split(',') | reject('equalto', '') | sort | join(',') }}
+
+- name: Resolve CPU vendors from available PVE facts
+  ansible.builtin.set_fact:
+    pve_ha_cpu_vendors: >-
+      {%- set ns = namespace(vendors={}) -%}
+      {%- for host in groups['proxmox'] | default([]) -%}
+        {%- set processor = hostvars[host].ansible_facts.processor | default([]) | join(' ') | lower -%}
+        {%- set vendor = 'amd' if 'amd' in processor else ('intel' if 'intel' in processor else '') -%}
+        {%- if vendor -%}
+          {%- set node = hostvars[host].proxmox_node_name | default(host) -%}
+          {%- set ns.vendors = ns.vendors | combine({node: vendor}) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ ns.vendors | combine(pve_node_cpu_vendor | default({})) }}
+
+- name: Require known vendors for each VM replication pair
+  ansible.builtin.assert:
+    that:
+      - pve_ha_cpu_vendors.get(item.node) in ['amd', 'intel']
+      - pve_ha_cpu_vendors.get(item.target) in ['amd', 'intel']
+    fail_msg: "CPU vendor is unknown for {{ item.sid }} replication pair {{ item.pair }}."
+    quiet: true
+  loop: "{{ pve_ha_replication_guests | default([]) }}"
+  loop_control:
+    label: "{{ item.sid }}"
+  when:
+    - item.kind == 'vm'
+    - item.viable
+
+- name: Warn when a VM replication pair crosses CPU vendors
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: {{ item.sid }} spans CPU vendors ({{ item.node }}, {{ item.target }}).
+      Never live-migrate across CPU vendors; pve_upgrade drains it cold.
+  loop: "{{ pve_ha_replication_guests | default([]) }}"
+  loop_control:
+    label: "{{ item.sid }}"
+  when:
+    - item.kind == 'vm'
+    - item.viable
+    - pve_ha_cpu_vendors.get(item.node) in ['amd', 'intel']
+    - pve_ha_cpu_vendors.get(item.target) in ['amd', 'intel']
+    - pve_ha_cpu_vendors[item.node] != pve_ha_cpu_vendors[item.target]
+
+- name: Group viable replication guests by their [node, target] pair
+  ansible.builtin.set_fact:
+    pve_ha_replication_pair_groups: >-
+      {{ pve_ha_replication_guests | default([]) | selectattr('viable') | groupby('pair_key') | map('list') | list }}
+
+- name: Name each pair group's node-affinity rule
+  ansible.builtin.set_fact:
+    pve_ha_replication_rules: >-
+      {{ pve_ha_replication_rules | default([]) + [ {
+           'name': (pve_ha_replication_affinity_rule
+                    if item.0 == pve_ha_legacy_replication_rule_pair_key
+                    else pve_ha_replication_affinity_rule ~ '-' ~ (item.0 | regex_replace(',', '-'))),
+           'nodes': item.1[0].pair,
+           'ineligible': ineligible,
+           'sids': item.1 | map(attribute='sid') | list
+         } ] }}
+  loop: "{{ pve_ha_replication_pair_groups }}"
+  vars:
+    ineligible: >-
+      {%- set ns = namespace(nodes=[]) -%}
+      {%- for guest in item.1 -%}
+        {%- set ns.nodes = ns.nodes + (guest.pair | difference((pve_ha_guest_eligible_nodes | default({})).get(guest.hostname, []))) -%}
+      {%- endfor -%}
+      {{ ns.nodes | unique | list }}
+  loop_control:
+    label: "{{ item.0 }}"
+
+- name: Refuse a replication pair naming a node that cannot start the guest
+  ansible.builtin.fail:
+    msg: >-
+      pve_ha: replication rule(s)
+      {{ pve_ha_replication_rules | default([]) | selectattr('ineligible')
+         | map(attribute='name') | list }}
+      name a node that is not commissioned, or does not carry the guest's
+      datastore:
+      {{ pve_ha_replication_rules | default([])
+         | selectattr('ineligible')
+         | map(attribute='ineligible') | flatten | unique | list }}.
+      A strict rule naming a node that cannot start the guest is how a fence
+      turns into a latched `error`. Fix the guest's `ha_replication_target`, or
+      declare/register the datastore on that node.
+  when:
+    - (pve_ha_replication_rules | default([]) | selectattr('ineligible') | list) | length > 0
+    - pve_ha_fail_on_unresolved | bool
+
+- name: Warn about a replication pair naming an ineligible node (non-fatal mode)
+  ansible.builtin.debug:
+    msg: >-
+      pve_ha: replication rule(s) name a node that cannot start the guest:
+      {{ pve_ha_replication_rules | default([]) | selectattr('ineligible')
+         | map(attribute='ineligible') | flatten | unique | list }}
+  when:
+    - (pve_ha_replication_rules | default([]) | selectattr('ineligible') | list) | length > 0
+    - not (pve_ha_fail_on_unresolved | bool)
+
+- name: Resolve the home-pin scope
+  ansible.builtin.include_tasks: home_pin_scope.yml
+
+- name: Project container home-pinned entries to {hostname, node, sid}
+  ansible.builtin.set_fact:
+    pve_ha_home_pin_entries: >-
+      {{ (pve_ha_home_pin_entries | default([])) + [ {
+           'hostname': item.key,
+           'node': item.value.node,
+           'sid': 'ct:' ~ (item.value.ansible_pct_vmid | string)
+         } ] }}
+  loop: "{{ pve_ha_home_entries | default([]) }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Project VM home-pinned entries to {hostname, node, sid}
+  ansible.builtin.set_fact:
+    pve_ha_home_pin_entries: >-
+      {{ (pve_ha_home_pin_entries | default([])) + [ {
+           'hostname': item.key,
+           'node': item.value.node,
+           'sid': 'vm:' ~ (item.value.vmid | string)
+         } ] }}
+  loop: "{{ pve_ha_home_vm_entries | default([]) }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Name each home-pin node's node-affinity rule
+  ansible.builtin.set_fact:
+    pve_ha_home_node_affinity_groups: >-
+      {{ pve_ha_home_node_affinity_groups | default([]) + [ {
+           'name': pve_ha_home_rule_prefix ~ '-' ~ item.0,
+           'sids': item.1 | map(attribute='sid') | list
+         } ] }}
+  loop: "{{ pve_ha_home_pin_entries | default([]) | groupby('node') }}"
+  loop_control:
+    label: "{{ item.0 }}"
+
+- name: Build this converge's full declared node-affinity rule set
+  ansible.builtin.set_fact:
+    pve_ha_declared_node_affinity: "{{ pve_ha_replication_rules | default([]) + pve_ha_home_node_affinity_groups | default([]) }}"
+
+- name: Map each declared SID to its owning node-affinity rule this converge
+  ansible.builtin.set_fact:
+    pve_ha_sid_owner: >-
+      {{ dict((pve_ha_declared_node_affinity | subelements('sids', skip_missing=True) | map(attribute='1') | list)
+              | zip(pve_ha_declared_node_affinity | subelements('sids', skip_missing=True) | map(attribute='0.name') | list)) }}
+
+- name: Resolve each live node-affinity rule's membership after reassignment
+  ansible.builtin.set_fact:
+    pve_ha_node_affinity_reconciled: >-
+      {{ pve_ha_node_affinity_reconciled | default([]) + [ {
+           'rule': item.rule,
+           'nodes': item.nodes,
+           'strict': item.strict | default(0),
+           'original': item.resources | split(','),
+           'kept': (item.resources | split(',')
+                    | reject('in', pve_ha_sid_owner | dict2items
+                             | rejectattr('value', 'equalto', item.rule)
+                             | map(attribute='key') | list)
+                    | list)
+         } ] }}
+  loop: "{{ pve_ha_node_affinity_rules_raw }}"
+  loop_control:
+    label: "{{ item.rule }}"
+
+- name: Shrink a node-affinity rule whose members were reassigned to another rule
+  ansible.builtin.command: >-
+    ha-manager rules set node-affinity {{ item.rule }}
+    --resources {{ item.kept | join(',') }}
+    --nodes {{ item.nodes }}
+    --strict {{ item.strict }}
+  loop: "{{ pve_ha_node_affinity_reconciled | default([]) }}"
+  loop_control:
+    label: "{{ item.rule }}"
+  when:
+    - (item.kept | length) > 0
+    - (item.kept | length) < (item.original | length)
+  changed_when: true
+
+- name: Remove a node-affinity rule left with no members after reassignment
+  ansible.builtin.command: ha-manager rules remove {{ item.rule }}
+  loop: "{{ pve_ha_node_affinity_reconciled | default([]) }}"
+  loop_control:
+    label: "{{ item.rule }}"
+  when:
+    - (item.kept | length) == 0
+    - (item.original | length) > 0
+  changed_when: true
+
+- name: Pin each replication pair's viable guests (strict; add if absent)
+  ansible.builtin.command: >-
+    ha-manager rules add node-affinity {{ item.name }}
+    --resources {{ item.sids | join(',') }}
+    --nodes {{ item.nodes | join(',') }}
+    --strict 1
+    --comment 'pve_ha: keep singleton app guests on nodes holding their pvesr replica'
+  loop: "{{ pve_ha_replication_rules | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - item.sids | length > 0
+    - item.name not in pve_ha_existing_rules
+  changed_when: true
+
+- name: Enforce each replication pair's node-affinity rule (nodes + strict)
+  ansible.builtin.command: >-
+    ha-manager rules set node-affinity {{ item.name }}
+    --resources {{ item.sids | join(',') }}
+    --nodes {{ item.nodes | join(',') }}
+    --strict 1
+  loop: "{{ pve_ha_replication_rules | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - item.sids | length > 0
+    - item.name in pve_ha_existing_rules
+  changed_when: false

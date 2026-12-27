@@ -1,0 +1,94 @@
+---
+
+- name: Check whether the optional graphics-clock unit exists
+  ansible.builtin.stat:
+    path: /etc/systemd/system/nvidia-graphics-clock.service
+  register: nvidia_driver_graphics_clock_existing_unit
+  tags:
+    - nvidia_driver
+    - nvidia_driver_graphics_clock
+
+- name: Stop and disable the graphics-clock unit when its setting is removed
+  ansible.builtin.systemd_service:
+    name: nvidia-graphics-clock.service
+    state: stopped
+    enabled: false
+    daemon_reload: true
+  when:
+    - nvidia_driver_graphics_clock_max_mhz is none
+    - nvidia_driver_graphics_clock_existing_unit.stat.exists
+  tags:
+    - nvidia_driver
+    - nvidia_driver_graphics_clock
+
+- name: Check loaded modules before resetting a removed graphics-clock lock
+  ansible.builtin.command:
+    cmd: lsmod
+  register: nvidia_driver_graphics_clock_cleanup_lsmod
+  changed_when: false
+  # Read-only; a check run needs the live value to preview the driver state.
+  check_mode: false
+  when:
+    - nvidia_driver_graphics_clock_max_mhz is none
+    - nvidia_driver_graphics_clock_existing_unit.stat.exists
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+    - nvidia_driver_graphics_clock
+
+- name: Reset graphics clocks when the optional setting is removed
+  ansible.builtin.command:
+    cmd: nvidia-smi -rgc
+  changed_when: true
+  when:
+    - nvidia_driver_graphics_clock_max_mhz is none
+    - nvidia_driver_graphics_clock_existing_unit.stat.exists
+    - ansible_virtualization_type | default('') != 'docker'
+    - "'nvidia' in nvidia_driver_graphics_clock_cleanup_lsmod.stdout"
+  tags:
+    - nvidia_driver
+    - nvidia_driver_graphics_clock
+
+- name: Remove the graphics-clock unit when its setting is removed
+  ansible.builtin.file:
+    path: /etc/systemd/system/nvidia-graphics-clock.service
+    state: absent
+  notify: Reload systemd after removing an NVIDIA unit
+  when:
+    - nvidia_driver_graphics_clock_max_mhz is none
+    - nvidia_driver_graphics_clock_existing_unit.stat.exists
+  tags:
+    - nvidia_driver
+    - nvidia_driver_graphics_clock
+
+- name: Check the requested clock against all devices
+  ansible.builtin.import_tasks: clock_range.yml
+
+- name: Install the boot-time NVIDIA graphics-clock unit
+  ansible.builtin.template:
+    src: nvidia-graphics-clock.service.j2
+    dest: /etc/systemd/system/nvidia-graphics-clock.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: nvidia_driver_graphics_clock_unit_file
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_graphics_clock_max_mhz is not none
+  tags:
+    - nvidia_driver
+    - nvidia_driver_graphics_clock
+
+- name: Enable the boot-time NVIDIA graphics-clock unit
+  ansible.builtin.systemd_service:
+    name: nvidia-graphics-clock.service
+    enabled: true
+    daemon_reload: true
+    state: "{{ ('restarted' if nvidia_driver_graphics_clock_unit_file.changed else 'started') if 'nouveau' not in nvidia_driver_lsmod.stdout else omit }}"
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_graphics_clock_max_mhz is not none
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+    - nvidia_driver_graphics_clock

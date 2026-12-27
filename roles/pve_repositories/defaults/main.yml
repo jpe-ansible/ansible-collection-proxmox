@@ -1,0 +1,8 @@
+---
+pve_repositories_manage: true
+pve_repositories_ceph_release: squid
+pve_repositories_keyring: /usr/share/keyrings/proxmox-archive-keyring.gpg
+pve_repositories_apt_proxies: []
+pve_repositories_apt_proxy_default_port: 3142
+pve_repositories_ct_templates: >-
+  {{ [ct_template_from_tofu] if (ct_template_from_tofu | default('') | length > 0) else [] }}

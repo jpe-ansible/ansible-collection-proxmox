@@ -1,0 +1,46 @@
+---
+- name: Exercise an unsafe HA state
+  vars:
+    fixture: "{{ ha_case.fixture }}"
+    pve_ha_enabled: "{{ fixture != 'disabled' }}"
+    pve_ha_config_host: "{{ {'missing': '', 'wrong': 'other'}.get(fixture, 'localhost') }}"
+    pve_ha_extra_sids: "{{ [] if fixture == 'empty' else ['ct:101'] }}"
+    pve_ha_cloudinit_orphan_cleanup_enabled: "{{ fixture == 'cleanup' }}"
+    pve_ha_cloudinit_orphan_cleanup_storages: "{{ {'offline': ['local'], 'shared': ['shared']}.get(fixture, []) }}"
+    pve_ha_home_pin_entries: "{{ [{'node': 'other', 'hostname': 'guest'}] if fixture == 'retired' else [] }}"
+    pve_ha_unpinnable_hosts: "{{ ['guest'] if fixture == 'homeless' else [] }}"
+    pve_ha_replication_guests:
+      - {sid: "vm:101", kind: vm, viable: true, hostname: first, node: a, target: b, pair: [a, b], pair_key: "a,b"}
+      - {sid: "vm:102", kind: vm, viable: true, hostname: second, node: a, target: b, pair: [a, b], pair_key: "a,b"}
+    pve_node_cpu_vendor: "{{ {} if fixture == 'vendor' else {'a': 'intel', 'b': 'intel'} }}"
+    pve_ha_guest_eligible_nodes: {first: [a, b], second: [a]}
+    pve_ha_unrecoverable_state: "{{ 'invalid' if fixture == 'state' else 'ignored' }}"
+    pve_ha_ct_hostnames: "{{ ['missing'] if fixture in ['singleton', 'unknown', 'absent'] else [] }}"
+    pve_ha_immovable_guests: "{{ {'missing': 'pinned'} if fixture == 'unknown' else {} }}"
+    pve_ha_replication_enabled_by_guest: "{{ {'other': true} if fixture == 'override' else {} }}"
+    pve_ha_vm_names: "{{ ['guest'] if fixture in ['unknown-store', 'unavailable-store'] else [] }}"
+    vms_from_tofu:
+      guest:
+        vmid: 101
+        node: localhost
+        ha_replication_target: other
+        disks:
+          - datastore: "{{ 'missing' if fixture == 'unknown-store' else 'local' }}"
+  block:
+    - name: Invoke the HA guard
+      ansible.builtin.include_role:
+        name: pve_ha
+        tasks_from: "{{ ha_case.entry }}"
+        apply:
+          check_mode: true
+
+    - name: Reject unexpected acceptance
+      ansible.builtin.fail:
+        msg: HA accepted unsafe input
+  rescue:
+    - name: Require the specific HA refusal
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.name == ha_case.guard
+          - ansible_failed_task.action in ['ansible.builtin.fail', 'ansible.builtin.assert']
+          - "'undefined' not in ansible_failed_result.msg"

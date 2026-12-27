@@ -1,0 +1,26 @@
+---
+
+- name: Converge with the role at its default (disabled)
+  hosts: all
+  become: false
+  gather_facts: true
+
+  tasks:
+    - name: Manage the host driver
+      ansible.builtin.include_role:
+        name: nvidia_driver
+        tasks_from: host
+
+- name: Converge with the role enabled
+  hosts: all
+  become: false
+  gather_facts: true
+
+  vars:
+    nvidia_driver_enabled: true
+
+  tasks:
+    - name: Manage the host driver
+      ansible.builtin.include_role:
+        name: nvidia_driver
+        tasks_from: host

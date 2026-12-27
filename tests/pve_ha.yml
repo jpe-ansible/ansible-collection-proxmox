@@ -1,0 +1,90 @@
+---
+- name: Verify HA refusal paths and replication commands
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  tasks:
+    - name: Create the directory for HA stand-ins
+      ansible.builtin.tempfile:
+        state: directory
+      register: ha_bin
+
+    - name: Exercise the role without a cluster
+      environment:
+        PATH: "{{ ha_bin.path }}:/usr/bin:/bin"
+        HA_LOG: "{{ ha_bin.path }}/calls"
+      block:
+        - name: Supply storage and replication reports
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_bin: "{{ ha_bin }}"
+            test_commands:
+              pvesh: |
+                case "$2" in
+                  /storage) echo '[{"storage":"local","content":"images","nodes":"localhost"},{"storage":"shared","content":"images","shared":1}]' ;;
+                  */storage/local/content) echo '[{"volid":"local:vm-101-cloudinit"}]' ;;
+                  *) echo '[]' ;;
+                esac
+              pvesr: echo "$*" >> "$HA_LOG"
+              ha-manager: exit 90
+              pvesm: exit 91
+
+        - name: Exercise replication creation with the default rate
+          ansible.builtin.include_role:
+            name: pve_ha
+            tasks_from: replication_apply
+          vars:
+            pve_ha_replication_jobs: &jobs
+              - {id: "101-0", hostname: guest, node: localhost, target: other}
+
+        - name: Exercise explicitly unthrottled replication
+          ansible.builtin.include_role:
+            name: pve_ha
+            tasks_from: replication_apply
+          vars:
+            pve_ha_replication_jobs: *jobs
+            pve_ha_replication_rate: ""
+
+        - name: Check rate handling on the actual creation commands
+          ansible.builtin.assert:
+            that:
+              - calls | length == 2
+              - "'--rate 50 ' in calls[0]"
+              - "'--rate' not in calls[1]"
+              - "'--comment pve_ha relocation replica' in calls[0]"
+          vars:
+            calls: "{{ lookup('file', ha_bin.path + '/calls').splitlines() }}"
+
+        - name: Verify unsafe placement and cleanup stop at the appropriate guard
+          ansible.builtin.include_tasks: tasks/ha_refusal.yml
+          loop_control:
+            loop_var: ha_case
+            label: "{{ ha_case.fixture }}"
+          loop:
+            - {entry: main, fixture: disabled, guard: Refuse to run unless explicitly enabled}
+            - {entry: main, fixture: missing, guard: &scope Require a selected writer and an explicit scope before changing HA}
+            - {entry: main, fixture: wrong, guard: *scope}
+            - {entry: main, fixture: empty, guard: *scope}
+            - {entry: main, fixture: cleanup, guard: *scope}
+            - {entry: estate_wide_enrollment, fixture: retired, guard: Refuse a home pin onto a node that is not commissioned}
+            - {entry: estate_wide_enrollment, fixture: homeless, guard: Refuse guests with no home node (cannot be pinned)}
+            - {entry: affinity_rules, fixture: vendor, guard: Require known vendors for each VM replication pair}
+            - {entry: affinity_rules, fixture: pair, guard: Refuse a replication pair naming a node that cannot start the guest}
+            - {entry: tier0_resources, fixture: state, guard: Validate the state for guests without a recovery node}
+            - {entry: tier0_resources, fixture: singleton, guard: Refuse to place a replica-less singleton under HA}
+            - {entry: tier0_resources, fixture: unknown, guard: Refuse tier-0 hostnames/VM names missing from the inventory}
+            - {entry: replication_jobs, fixture: absent, guard: Refuse an app guest with no replication job}
+            - {entry: replication_jobs, fixture: override, guard: Refuse per-job enable overrides for unknown replication guests}
+            - entry: replication_jobs
+              fixture: unknown-store
+              guard: &storage Fail if a replication target lacks a volume's required storage
+            - {entry: replication_jobs, fixture: unavailable-store, guard: *storage}
+            - {entry: cloudinit_orphan_cleanup, fixture: shared, guard: Refuse a cleanup storage list that is not local and non-shared}
+            - {entry: cloudinit_orphan_cleanup, fixture: offline, guard: Require this node to be online before cleaning cloud-init volumes}
+      always:
+        - name: Remove the temporary HA commands
+          ansible.builtin.file:
+            path: "{{ ha_bin.path }}"
+            state: absent

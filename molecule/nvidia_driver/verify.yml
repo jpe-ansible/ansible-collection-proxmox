@@ -1,0 +1,109 @@
+---
+- name: Verify
+  hosts: all
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: Stat the artifacts the role manages
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: nvidia_driver_artifacts
+      loop:
+        - /etc/modprobe.d/blacklist-nouveau.conf
+        - /etc/apt/sources.list.d/nvidia-cuda.sources
+        - /etc/systemd/system/nvidia-graphics-clock.service
+        - /opt/nvbandwidth
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Read the rendered nouveau blacklist
+      ansible.builtin.slurp:
+        src: /etc/modprobe.d/blacklist-nouveau.conf
+      register: nvidia_driver_blacklist
+
+    - name: Assert the blacklist renders the expected contract
+      ansible.builtin.assert:
+        that:
+          - "'blacklist nouveau' in (nvidia_driver_blacklist.content | b64decode)"
+          - "'options nouveau modeset=0' in (nvidia_driver_blacklist.content | b64decode)"
+        fail_msg: "nvidia_driver did not render the expected nouveau blacklist"
+
+    - name: Read the rendered boot-time device-node unit
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/nvidia-device-nodes.service
+      register: nvidia_driver_unit
+
+    # Both flags are load-bearing and were established by measurement, not by
+    # reading docs: -c 0 for the GPU device file, -u for Unified Memory, which
+    # persistenced leaves absent and every CUDA runtime needs.
+    - name: Assert the device-node unit runs nvidia-modprobe with both flags
+      ansible.builtin.assert:
+        that:
+          - "'nvidia-modprobe -c 0 -u' in (nvidia_driver_unit.content | b64decode)"
+          - "'Type=oneshot' in (nvidia_driver_unit.content | b64decode)"
+          - "'WantedBy=multi-user.target' in (nvidia_driver_unit.content | b64decode)"
+        fail_msg: >-
+          nvidia_driver's boot-time device-node unit did not render the expected
+          contract -- without `-u` the Unified Memory nodes stay absent at boot
+          and an LXC guest's CUDA workload fails with no error on the host.
+
+    # The Docker guard is what keeps a disabled or container-hosted converge
+    # from adding an apt repository, installing DKMS, or building a kernel
+    # module. Proven here by the .sources file being absent after a converge
+    # that ran the role enabled.
+    - name: Assert host-only artifacts were not added under Docker
+      ansible.builtin.assert:
+        that:
+          - not (nvidia_driver_artifacts.results[1].stat.exists)
+          - not (nvidia_driver_artifacts.results[2].stat.exists)
+          - not (nvidia_driver_artifacts.results[3].stat.exists)
+        fail_msg: >-
+          nvidia_driver added a host-only artifact inside a container -- the
+          ansible_virtualization_type guard is not holding.
+
+    - name: Assert nvidia packages were not installed
+      ansible.builtin.command:
+        cmd: dpkg-query -W -f='${Package}\n' nvidia-open
+      register: nvidia_driver_dpkg
+      changed_when: false
+      failed_when: nvidia_driver_dpkg.rc == 0
+
+- name: Verify power-limit unit creation in Ansible check mode
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: Run the NVIDIA power-limit preview under Ansible check mode
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - --check
+          - --inventory
+          - localhost,
+          - --connection
+          - local
+          - molecule/nvidia_driver/check_mode.yml
+      args:
+        chdir: "{{ playbook_dir }}/../.."
+      environment:
+        ANSIBLE_ROLES_PATH: "{{ playbook_dir }}/../../roles"
+      register: nvidia_driver_check_mode
+      changed_when: false
+
+    - name: Assert check mode predicted the unit and skipped service enablement
+      ansible.builtin.assert:
+        that:
+          - nvidia_driver_check_mode.rc == 0
+          - >-
+            nvidia_driver_check_mode.stdout is search(
+            '(?s)TASK \\[nvidia_driver : Install the boot-time NVIDIA power-limit unit\\].*?changed: \\[localhost\\]')
+          - >-
+            nvidia_driver_check_mode.stdout is search(
+            '(?s)TASK \\[nvidia_driver : Enable the boot-time NVIDIA power-limit unit\\].*?skipping: \\[localhost\\]')
+        fail_msg: >-
+          The check-mode preview failed to predict the unit while skipping
+          service enablement.
+        quiet: true

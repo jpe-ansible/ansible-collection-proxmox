@@ -1,0 +1,155 @@
+---
+- name: Validate the state for guests without a recovery node
+  ansible.builtin.assert:
+    that:
+      - pve_ha_unrecoverable_state in ['ignored', 'started']
+    fail_msg: >-
+      pve_ha_unrecoverable_state must be `ignored` or `started`; got
+      `{{ pve_ha_unrecoverable_state }}`.
+    quiet: true
+
+- name: Map container hostname -> vmid from the tofu inventory
+  ansible.builtin.set_fact:
+    pve_ha_vmid_by_host: >-
+      {{
+        dict(
+          (containers_from_tofu | default({})) | dict2items
+          | selectattr('value.ansible_pct_vmid', 'defined')
+          | map(attribute='key') | list
+          | zip(
+              (containers_from_tofu | default({})) | dict2items
+              | selectattr('value.ansible_pct_vmid', 'defined')
+              | map(attribute='value.ansible_pct_vmid') | list
+            )
+        )
+      }}
+
+- name: Map VM name -> vmid from the tofu inventory
+  ansible.builtin.set_fact:
+    pve_ha_vm_vmid_by_host: >-
+      {{
+        dict(
+          (vms_from_tofu | default({})) | dict2items
+          | selectattr('value.vmid', 'defined')
+          | map(attribute='key') | list
+          | zip(
+              (vms_from_tofu | default({})) | dict2items
+              | selectattr('value.vmid', 'defined')
+              | map(attribute='value.vmid') | list
+            )
+        )
+      }}
+
+- name: Derive consensus-store anti-affinity membership
+  ansible.builtin.include_tasks: consensus_membership.yml
+
+- name: Assert every HA guest carries a declared node-loss story
+  ansible.builtin.include_tasks: classification.yml
+
+- name: Resolve per-guest node eligibility from storage and commissioning
+  ansible.builtin.include_tasks: storage_eligibility.yml
+
+- name: Resolve the replication scope (containers + VMs, per-guest pairs)
+  ansible.builtin.include_tasks: replication_scope.yml
+
+- name: Refuse to place a replica-less singleton under HA
+  ansible.builtin.fail:
+    msg: >-
+      pve_ha: NOT adding {{ pve_ha_unsafe_singletons }} to HA — each is either
+      absent from the tofu inventory, or present but publishes no
+      `ha_replication_target` (a desired-state gap: add it to the guest's
+      container/VM entry alongside `node`), so ha-manager could only
+      relocate it to a node that cannot start it. If one is ALREADY under HA,
+      remove it until that is true: ha-manager remove ct:<vmid> (or vm:<vmid>)
+  when: pve_ha_unsafe_singletons | length > 0 and pve_ha_fail_on_unresolved | bool
+
+- name: Warn about a replica-less singleton (non-fatal mode)
+  ansible.builtin.debug:
+    msg: >-
+      pve_ha: NOT adding {{ pve_ha_unsafe_singletons }} to HA — each is either
+      absent from the tofu inventory, or present but publishes no
+      `ha_replication_target`.
+  when: pve_ha_unsafe_singletons | length > 0 and not (pve_ha_fail_on_unresolved | bool)
+
+- name: Resolve which managed SIDs are allowed to relocate
+  ansible.builtin.set_fact:
+    pve_ha_relocatable_sids: >-
+      {{ pve_ha_replication_guests | default([])
+         | selectattr('viable') | map(attribute='sid') | list }}
+
+- name: Resolve managed tier-0 SIDs (present hosts only) + any extra SIDs
+  ansible.builtin.set_fact:
+    pve_ha_managed_sids: >-
+      {{ (pve_ha_ct_hostnames | reject('in', pve_ha_unsafe_singletons)
+          | select('in', pve_ha_vmid_by_host)
+          | map('extract', pve_ha_vmid_by_host) | map('string')
+          | map('regex_replace', '^(.+)$', 'ct:\1') | list)
+         + (pve_ha_vm_names | reject('in', pve_ha_unsafe_singletons)
+            | select('in', pve_ha_vm_vmid_by_host)
+            | map('extract', pve_ha_vm_vmid_by_host) | map('string')
+            | map('regex_replace', '^(.+)$', 'vm:\1') | list)
+         + (pve_ha_extra_sids | default([])) }}
+
+- name: Resolve the ignored tier-0 SIDs and refuse unmanaged ones
+  ansible.builtin.include_tasks: ignored_resources.yml
+
+- name: Refuse tier-0 hostnames/VM names missing from the inventory
+  ansible.builtin.fail:
+    msg: >-
+      pve_ha: these tier-0 containers/VMs are not in the tofu inventory and
+      are SKIPPED: {{ (pve_ha_ct_hostnames | reject('in', pve_ha_vmid_by_host) | list)
+      + (pve_ha_vm_names | reject('in', pve_ha_vm_vmid_by_host) | list) }}.
+      A membership list wrong in this direction produces no error by itself —
+      verify each name against pvesh get /cluster/resources before re-converging.
+  when: ((pve_ha_ct_hostnames | reject('in', pve_ha_vmid_by_host) | list)
+    + (pve_ha_vm_names | reject('in', pve_ha_vm_vmid_by_host) | list))
+    | length > 0 and pve_ha_fail_on_unresolved | bool
+
+- name: Warn about tier-0 hostnames/VM names missing from the inventory (non-fatal mode)
+  ansible.builtin.debug:
+    msg: >-
+      pve_ha: these tier-0 containers/VMs are not in the tofu inventory and
+      are SKIPPED: {{ (pve_ha_ct_hostnames | reject('in', pve_ha_vmid_by_host) | list)
+      + (pve_ha_vm_names | reject('in', pve_ha_vm_vmid_by_host) | list) }}
+  when: ((pve_ha_ct_hostnames | reject('in', pve_ha_vmid_by_host) | list)
+    + (pve_ha_vm_names | reject('in', pve_ha_vm_vmid_by_host) | list))
+    | length > 0 and not (pve_ha_fail_on_unresolved | bool)
+
+- name: Read current HA resources
+  ansible.builtin.command: pvesh get /cluster/ha/resources --output-format json
+  register: pve_ha_resources_raw
+  changed_when: false
+  check_mode: false
+
+- name: Parse existing HA resource SIDs
+  ansible.builtin.set_fact:
+    pve_ha_existing_sids: >-
+      {{ (pve_ha_resources_raw.stdout | from_json)
+         | map(attribute='sid') | list }}
+
+- name: Read and admit existing and planned relocation before HA writes
+  ansible.builtin.include_tasks: relocation_reads.yml
+
+- name: Add tier-0 guests to HA (only those not yet managed)
+  ansible.builtin.command: >-
+    ha-manager add {{ item }}
+    --state {{ 'ignored' if item in pve_ha_ignored_sids
+               else pve_ha_state if item in pve_ha_relocatable_sids
+               else pve_ha_unrecoverable_state }}
+    --max_restart {{ pve_ha_max_restart }}
+    --max_relocate {{ pve_ha_max_relocate if item in pve_ha_relocatable_sids else pve_ha_pinned_max_relocate }}
+  loop: "{{ pve_ha_managed_sids }}"
+  when: item not in pve_ha_existing_sids
+  changed_when: true
+
+- name: Enforce HA params on already-managed guests
+  ansible.builtin.command: >-
+    ha-manager set {{ item }}
+    --state {{ 'ignored' if item in pve_ha_ignored_sids
+               else pve_ha_state if item in pve_ha_relocatable_sids
+               else pve_ha_unrecoverable_state }}
+    --max_restart {{ pve_ha_max_restart }}
+    --max_relocate {{ pve_ha_max_relocate if item in pve_ha_relocatable_sids else pve_ha_pinned_max_relocate }}
+  loop: "{{ pve_ha_managed_sids }}"
+  when: item in pve_ha_existing_sids
+  changed_when: false

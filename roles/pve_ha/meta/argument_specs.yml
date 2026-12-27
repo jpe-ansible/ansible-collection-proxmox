@@ -1,0 +1,207 @@
+---
+argument_specs:
+  main:
+    short_description: Reconcile HA membership, placement and storage replication
+    description: Resolve guest eligibility, admit relocation and reconcile cluster rules and node-local jobs.
+    options:
+      pve_ha_enabled:
+        description: Confirm HA management.
+        type: bool
+        default: false
+      pve_ha_shutdown_policy:
+        description: Cluster shutdown policy. Empty leaves the policy unmanaged.
+        type: str
+        default: ""
+      pve_ha_datacenter_cfg_path:
+        description: Cluster configuration from which to remove the legacy policy key.
+        type: path
+        default: /etc/pve/datacenter.cfg
+      pve_ha_pvesh_bin:
+        description: Cluster options command.
+        type: path
+        default: pvesh
+      pve_ha_fail_on_unresolved:
+        description: Stop on unresolved inventory or placement.
+        type: bool
+        default: true
+      pve_ha_config_host:
+        description: Single inventory host for cluster writes. Defaults to the supplied primary.
+        type: str
+      pve_ha_this_pve_node:
+        description: Local cluster name, defaulting to the supplied node name or inventory name.
+        type: str
+      pve_ha_max_restart:
+        description: Maximum local restarts.
+        type: int
+        default: 3
+      pve_ha_max_relocate:
+        description: Maximum relocations for verified replicas.
+        type: int
+        default: 1
+      pve_ha_state:
+        description: HA resource state for replicated guests.
+        type: str
+        default: started
+      pve_ha_unrecoverable_state:
+        description: State for guests without a recovery target, ignored or started.
+        type: str
+        default: ignored
+      pve_ha_ignored_resources:
+        description: Managed service IDs held in the ignored state.
+        type: list
+        elements: str
+        default: []
+      pve_ha_ct_hostnames:
+        description: Managed container keys. Defaults to entries tagged ha-managed.
+        type: list
+        elements: str
+      pve_ha_extra_sids:
+        description: Additional HA service IDs.
+        type: list
+        elements: str
+        default: []
+      pve_ha_vm_names:
+        description: Managed VM keys. Defaults to entries tagged ha-managed.
+        type: list
+        elements: str
+      pve_ha_immovable_guests:
+        description: Guest keys and the reasons they cannot move.
+        type: dict
+        default: {}
+      pve_ha_builtin_datastores:
+        description: Datastores present on every commissioned node.
+        type: list
+        elements: str
+      pve_ha_consensus_min_members:
+        description: Minimum derived consensus voter count.
+        type: int
+        default: 3
+      pve_ha_consensus_tag:
+        description: Container tag that identifies consensus voters.
+        type: str
+        default: consensus
+      pve_ha_consensus_group:
+        description: Anti-affinity group whose membership follows the consensus tag.
+        type: str
+        default: consensus-voters
+      pve_ha_anti_affinity_groups:
+        description: Groups with a name and a list of hostnames.
+        type: list
+        elements: dict
+        default: []
+      pve_ha_class_application:
+        description: Guests protected by application peers, derived from anti-affinity groups.
+        type: list
+        elements: str
+      pve_ha_class_immovable:
+        description: Keys of the immovable guest map.
+        type: list
+        elements: str
+      pve_ha_replication_ct_hostnames:
+        description: Containers to replicate after excluding application peers and immovable guests.
+        type: list
+        elements: str
+      pve_ha_replication_vm_names:
+        description: VMs to replicate after excluding application peers and immovable guests.
+        type: list
+        elements: str
+      pve_ha_replication_schedule:
+        description: Calendar schedule for new replication jobs.
+        type: str
+        default: "*/5"
+      pve_ha_replication_rate:
+        description: Rate limit in MB per second for new jobs. Empty omits the limit.
+        type: raw
+        default: 50
+      pve_ha_replication_enabled_by_guest:
+        description: Enablement overrides by guest key.
+        type: dict
+        default: {}
+      pve_ha_replication_suspended_targets:
+        description: Destinations whose local jobs must remain disabled.
+        type: list
+        elements: str
+        default: []
+      pve_ha_replication_jobnum:
+        description: Numeric suffix for a guest replication job.
+        type: int
+        default: 0
+      pve_ha_replication_affinity_rule:
+        description: Base name of strict affinity rules for replication pairs.
+        type: str
+        default: apps-replication-nodes
+      pve_ha_verify_replication_affinity:
+        description: Compare live strict rules to live replica placement.
+        type: bool
+        default: true
+      pve_ha_manage_all:
+        description: Enroll guests outside the selected tier and pin them to their home node.
+        type: bool
+        default: false
+      pve_ha_pinned_max_relocate:
+        description: Maximum relocations for home-pinned guests.
+        type: int
+        default: 0
+      pve_ha_home_rule_prefix:
+        description: Prefix for strict home-node rules.
+        type: str
+        default: pve-ha-home
+      pve_ha_cloudinit_orphan_cleanup_enabled:
+        description: Opt into guarded removal of orphaned cloud-init images.
+        type: bool
+        default: false
+      pve_ha_cloudinit_orphan_cleanup_storages:
+        description: Explicit local non-shared storage IDs for cleanup.
+        type: list
+        elements: str
+        default: []
+      containers_from_tofu:
+        description: Container inventory by key with VMID, node, datastore, tags and replication target.
+        type: dict
+      vms_from_tofu:
+        description: VM inventory by key with VMID, node, datastore, disks, tags and replication target.
+        type: dict
+      cluster_nodes_from_tofu:
+        description: Node declarations and commissioning status.
+        type: dict
+      node_storage_from_tofu:
+        description: Storage pools and registration flags by node.
+        type: dict
+      pve_node_cpu_vendor:
+        description: CPU vendor overrides by cluster node.
+        type: dict
+      proxmox_node_name:
+        description: Cluster name of the inventory host.
+        type: str
+      pve_cluster_primary_host:
+        description: Optional inventory name of the primary writer.
+        type: str
+      proxmox_node_names:
+        description: Node aliases with an optional primary writer.
+        type: dict
+  relocation_preflight:
+    short_description: Check relocation evidence
+    description: Validate strict affinity, current replicas and disk coverage without cluster writes.
+    options:
+      pve_ha_resources_raw:
+        description: HA resource query result with JSON stdout.
+        type: dict
+      pve_ha_relocation_resources:
+        description: Combined live and planned service limits.
+        type: list
+        elements: dict
+      pve_ha_preflight_rules_raw:
+        description: Live HA rules with JSON stdout.
+        type: dict
+      pve_ha_preflight_replication_raw:
+        description: Replication jobs with JSON stdout.
+        type: dict
+      pve_ha_preflight_resources_raw:
+        description: Cluster placement with JSON stdout.
+        type: dict
+      pve_ha_preflight_guest_configs:
+        description: Live guest disk configurations by service ID.
+        type: dict
+      vms_from_tofu:
+        description: VM inventory by key with VMID, node, datastore, disks, tags and replication target.
+        type: dict

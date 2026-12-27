@@ -1,0 +1,146 @@
+---
+- name: Verify pve_ha replication scope + node-affinity resolution
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    pve_ha_replication_jobnum: 0
+    pve_ha_replication_affinity_rule: apps-replication-nodes
+    pve_ha_replication_ct_hostnames:
+      - app-c # present, node-c, target node-d
+      - app-b # present, node-b, target node-a
+      - app-e # present, node-a, target node-b
+      - missing-target-ct # present, node-c, NO ha_replication_target -> unsafe
+      - app-d # present, node-a, target node-b, storage on ALL nodes
+    pve_ha_replication_vm_names:
+      - app-a # present, node-b, target node-e
+      - missing-vm # absent from vms_from_tofu -> unsafe
+    containers_from_tofu:
+      app-c: { ansible_pct_vmid: 81006, node: node-c, ha_replication_target: node-d }
+      app-b: { ansible_pct_vmid: 81007, node: node-b, ha_replication_target: node-a }
+      app-e: { ansible_pct_vmid: 81008, node: node-a, ha_replication_target: node-b }
+      missing-target-ct: { ansible_pct_vmid: 81011, node: node-c }
+      app-d: { ansible_pct_vmid: 81010, node: node-a, ha_replication_target: node-b }
+    vms_from_tofu:
+      app-a:
+        vmid: 81003
+        node: node-b
+        ha_replication_target: node-e
+        disks:
+          - { datastore: local-zfs, path: vm-81003-disk-0 }
+
+    pve_ha_storage_cfg_fixture:
+      - storage: local-zfs
+        nodes: "node-a,node-c"
+      - storage: bulk
+        nodes: "node-a,node-b,node-d"
+      - storage: shared-nfs
+
+    pve_ha_guest_configs_fixture:
+      app-e:
+        rootfs: "local-zfs:subvol-81008-disk-0,size=8G"
+        mp0: "local-zfs:subvol-81008-disk-1,mp=/var/lib/app-e,size=10G"
+      app-b:
+        rootfs: "bulk:subvol-81007-disk-0,size=8G"
+      app-d:
+        rootfs: "shared-nfs:subvol-81010-disk-0,size=8G"
+      app-c:
+        rootfs: "bulk:subvol-81006-disk-0,size=8G"
+
+  tasks:
+    - name: Include the real replication-scope derivation
+      ansible.builtin.include_tasks: ../../roles/pve_ha/tasks/replication_scope.yml
+
+    - name: Assert every guest with a declared ha_replication_target resolved
+      ansible.builtin.assert:
+        that:
+          - (pve_ha_replication_guests | selectattr('viable') | map(attribute='hostname') | sort)
+            == ['app-a', 'app-b', 'app-c', 'app-d', 'app-e']
+          - (pve_ha_replication_guests | selectattr('hostname', 'eq', 'app-e') | first).target == 'node-b'
+          - (pve_ha_replication_guests | selectattr('hostname', 'eq', 'app-b') | first).target == 'node-a'
+          - (pve_ha_replication_guests | selectattr('hostname', 'eq', 'app-c') | first).target == 'node-d'
+          - (pve_ha_replication_guests | selectattr('hostname', 'eq', 'app-c') | first).pair == ['node-c', 'node-d']
+          - (pve_ha_replication_guests | selectattr('hostname', 'eq', 'app-b') | first).pair == ['node-b', 'node-a']
+        fail_msg: >-
+          pve_ha replication target derivation is wrong:
+          {{ pve_ha_replication_guests }}
+        success_msg: >-
+          each guest's target comes from its OWN declared ha_replication_target
+          attribute — app-c and app-a each have theirs;
+          app-b/app-e/app-d happen to share the same partner but
+          each still resolves from its own attribute, not a shared default.
+
+    - name: Assert the VM resolves to a vm:<id> SID
+      ansible.builtin.assert:
+        that:
+          - (pve_ha_replication_guests | selectattr('hostname', 'eq', 'app-a') | first).kind == 'vm'
+          - (pve_ha_replication_guests | selectattr('hostname', 'eq', 'app-a') | first).sid == 'vm:81003'
+          - (pve_ha_replication_guests | selectattr('hostname', 'eq', 'app-a') | first).target == 'node-e'
+        fail_msg: >-
+          VM SID resolution is wrong:
+          {{ pve_ha_replication_guests | selectattr('hostname', 'eq', 'app-a') | list }}
+        success_msg: "app-a (a VM) resolves to sid=vm:81003, target=node-e (its declared ha_replication_target)."
+
+    - name: Assert unsafe singletons are exactly the target-less and absent guests
+      ansible.builtin.assert:
+        that:
+          - (pve_ha_unsafe_singletons | sort) == ['missing-target-ct', 'missing-vm']
+        fail_msg: >-
+          unsafe-singleton selection is wrong: {{ pve_ha_unsafe_singletons }}
+        success_msg: >-
+          missing-target-ct (present, but no ha_replication_target attribute)
+          and missing-vm (absent from vms_from_tofu) are both refused; every
+          guest with a declared target is not.
+
+    - name: Group viable replication guests by their [node, target] pair
+      ansible.builtin.set_fact:
+        pve_ha_replication_pair_groups: >-
+          {{ pve_ha_replication_guests | default([]) | selectattr('viable')
+             | groupby('pair_key') | map('list') | list }}
+
+    - name: Fixture a live rule named apps-replication-nodes over node-a,node-b (app-b/app-e's pair)
+      ansible.builtin.set_fact:
+        pve_ha_rules_raw:
+          stdout: '[{"rule": "apps-replication-nodes", "nodes": "node-a,node-b"}]'
+
+    - name: Resolve the current node set of the legacy-named replication rule
+      ansible.builtin.set_fact:
+        pve_ha_legacy_replication_rule_pair_key: >-
+          {{ ((pve_ha_rules_raw.stdout | from_json)
+              | selectattr('rule', 'equalto', pve_ha_replication_affinity_rule) | list
+              | map(attribute='nodes') | first | default('', true))
+             | split(',') | reject('equalto', '') | sort | join(',') }}
+
+    - name: Name each pair group's node-affinity rule
+      ansible.builtin.set_fact:
+        pve_ha_replication_rules: >-
+          {{ pve_ha_replication_rules | default([]) + [ {
+               'name': (pve_ha_replication_affinity_rule
+                        if item.0 == pve_ha_legacy_replication_rule_pair_key
+                        else pve_ha_replication_affinity_rule ~ '-' ~ (item.0 | regex_replace(',', '-'))),
+               'nodes': item.1[0].pair,
+               'sids': item.1 | map(attribute='sid') | list
+             } ] }}
+      loop: "{{ pve_ha_replication_pair_groups }}"
+      loop_control:
+        label: "{{ item.0 }}"
+
+    - name: Assert the pair matching the live rule's nodes keeps that name; others get derived names
+      ansible.builtin.assert:
+        that:
+          - (pve_ha_replication_rules | selectattr('name', 'eq', pve_ha_replication_affinity_rule) | first).sids
+            | sort == ['ct:81007', 'ct:81008', 'ct:81010']
+          - (pve_ha_replication_rules | rejectattr('name', 'eq', pve_ha_replication_affinity_rule)
+            | selectattr('sids', 'contains', 'ct:81006') | list | length) == 1
+          - (pve_ha_replication_rules | length) == 3
+        fail_msg: >-
+          rule naming is wrong: {{ pve_ha_replication_rules }}
+        success_msg: >-
+          the pair matching the live apps-replication-nodes rule's nodes
+          (app-b/app-e/app-d, all on node-a/node-b) keeps that
+          name; app-c (node-c/node-d) and app-a (node-b/node-e)
+          each get their own derived rule name instead of renaming the live one.
+
+    - name: Verify replication job storage and defaults
+      ansible.builtin.include_tasks: tasks/replication_job_validation.yml

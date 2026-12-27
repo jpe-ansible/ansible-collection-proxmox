@@ -1,0 +1,137 @@
+---
+- name: Resolve the commissioned nodes
+  ansible.builtin.set_fact:
+    pve_ha_node_stores: []
+    pve_ha_guest_specs: []
+    pve_ha_homeless_by_storage: []
+    pve_ha_commissioned_nodes: >-
+      {{ ((cluster_nodes_from_tofu | default({})) | dict2items
+          | rejectattr('value.commissioned', 'defined')
+          | map(attribute='key') | list)
+         + ((cluster_nodes_from_tofu | default({})) | dict2items
+            | selectattr('value.commissioned', 'defined')
+            | selectattr('value.commissioned')
+            | map(attribute='key') | list) }}
+
+- name: Project each commissioned node's usable datastore ids
+  ansible.builtin.set_fact:
+    pve_ha_node_stores: >-
+      {{ (pve_ha_node_stores | default([])) + [ {
+           'node': item,
+           'stores': (pve_ha_builtin_datastores
+             + (((node_storage_from_tofu | default({}))[item] | default({})).pools | default({})
+                | dict2items | rejectattr('value.register', 'defined')
+                | map(attribute='key') | list)
+             + (((node_storage_from_tofu | default({}))[item] | default({})).pools | default({})
+                | dict2items | selectattr('value.register', 'defined')
+                | selectattr('value.register')
+                | map(attribute='key') | list))
+         } ] }}
+  loop: "{{ pve_ha_commissioned_nodes }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: Resolve HA guests whose inventory entry publishes no datastore
+  ansible.builtin.set_fact:
+    pve_ha_datastore_less_guests: >-
+      {{ ((containers_from_tofu | default({})) | dict2items
+          | selectattr('key', 'in', pve_ha_ct_hostnames | default([]))
+          | rejectattr('value.datastore', 'defined')
+          | map(attribute='key') | list)
+         + ((vms_from_tofu | default({})) | dict2items
+            | selectattr('key', 'in', pve_ha_vm_names | default([]))
+            | rejectattr('value.datastore', 'defined')
+            | map(attribute='key') | list) }}
+
+- name: Refuse to derive eligibility for a guest with no published datastore
+  ansible.builtin.fail:
+    msg: >-
+      pve_ha: {{ pve_ha_datastore_less_guests }} publish no `datastore` in the
+      consumed inventory, so which nodes can start them cannot be derived — and
+      assuming "any node" is the assumption that strands a guest on a fence.
+      Republish the inventory from a tofu apply (the publisher resolves the
+      effective datastore for every guest) before converging HA.
+  when:
+    - pve_ha_datastore_less_guests | length > 0
+    - pve_ha_fail_on_unresolved | bool
+
+- name: Warn about guests with no published datastore (non-fatal mode)
+  ansible.builtin.debug:
+    msg: >-
+      pve_ha: {{ pve_ha_datastore_less_guests }} publish no `datastore`; node
+      eligibility for them cannot be derived.
+  when:
+    - pve_ha_datastore_less_guests | length > 0
+    - not (pve_ha_fail_on_unresolved | bool)
+
+- name: Resolve each HA container's eligible node set
+  ansible.builtin.set_fact:
+    pve_ha_guest_specs: >-
+      {{ (pve_ha_guest_specs | default([])) + [ {
+           'hostname': item.key,
+           'node': item.value.node | default(''),
+           'datastore': item.value.datastore,
+           'eligible': (pve_ha_node_stores | default([])
+                        | selectattr('stores', 'contains', item.value.datastore)
+                        | map(attribute='node') | list)
+         } ] }}
+  loop: >-
+    {{ (containers_from_tofu | default({})) | dict2items
+       | selectattr('key', 'in', pve_ha_ct_hostnames | default([]))
+       | selectattr('value.datastore', 'defined') | list }}
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Resolve each HA VM's eligible node set
+  ansible.builtin.set_fact:
+    pve_ha_guest_specs: >-
+      {{ (pve_ha_guest_specs | default([])) + [ {
+           'hostname': item.key,
+           'node': item.value.node | default(''),
+           'datastore': item.value.datastore,
+           'eligible': (pve_ha_node_stores | default([])
+                        | selectattr('stores', 'contains', item.value.datastore)
+                        | map(attribute='node') | list)
+         } ] }}
+  loop: >-
+    {{ (vms_from_tofu | default({})) | dict2items
+       | selectattr('key', 'in', pve_ha_vm_names | default([]))
+       | selectattr('value.datastore', 'defined') | list }}
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Project the eligible node sets by hostname
+  ansible.builtin.set_fact:
+    pve_ha_guest_eligible_nodes: >-
+      {{ dict((pve_ha_guest_specs | default([])) | map(attribute='hostname') | list
+              | zip((pve_ha_guest_specs | default([])) | map(attribute='eligible') | list)) }}
+
+- name: Resolve HA guests whose home node cannot start them
+  ansible.builtin.set_fact:
+    pve_ha_homeless_by_storage: >-
+      {{ (pve_ha_homeless_by_storage | default([]))
+         + ([item.hostname] if item.node not in item.eligible else []) }}
+  loop: "{{ pve_ha_guest_specs | default([]) }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+
+- name: Refuse an HA guest homed on a node that cannot start it
+  ansible.builtin.fail:
+    msg: >-
+      pve_ha: {{ pve_ha_homeless_by_storage }} are homed on a node that is not
+      commissioned, or that does not carry their datastore. A strict rule can
+      only name nodes that can start the guest, and there are none — an empty
+      strict rule STOPS it. Fix the guest's `node` (or the node's
+      `commissioned` / `node_storage` declaration) in the desired state.
+  when:
+    - (pve_ha_homeless_by_storage | default([])) | length > 0
+    - pve_ha_fail_on_unresolved | bool
+
+- name: Warn about an HA guest homed on a node that cannot start it (non-fatal mode)
+  ansible.builtin.debug:
+    msg: >-
+      pve_ha: {{ pve_ha_homeless_by_storage }} are homed on a node that is not
+      commissioned, or that does not carry their datastore.
+  when:
+    - (pve_ha_homeless_by_storage | default([])) | length > 0
+    - not (pve_ha_fail_on_unresolved | bool)

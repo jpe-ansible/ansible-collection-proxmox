@@ -1,0 +1,83 @@
+---
+- name: Test driver guards with simulated GPU reports
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    ansible_virtualization_type: kvm
+    nvidia_driver_enabled: true
+    nvidia_driver_version: "1.2.3"
+    nvidia_driver_kernel_version: fixture
+    nvidia_driver_lsmod: {stdout: nvidia}
+    nvidia_driver_power_limit_w: 200
+    nvidia_driver_graphics_clock_max_mhz: 1000
+  tasks:
+    - name: Prepare a local command directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: driver_bin
+
+    - name: Run only the hardware and package checks
+      environment:
+        PATH: "{{ driver_bin.path }}:/usr/bin:/bin"
+        DRIVER_REPORT: "{{ driver_case.report | default('healthy') }}"
+      block:
+        - name: Provide hardware and kernel stand-ins
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_bin: "{{ driver_bin }}"
+            test_commands:
+              lspci: |
+                [ "$DRIVER_REPORT" = absent ] || echo device
+              dkms: |
+                [ "$DRIVER_REPORT" = missing ] || echo 'nvidia/1.2.3, fixture, amd64: installed'
+              nvidia-smi: |
+                case "$DRIVER_REPORT" in
+                  empty) exit 0 ;;
+                  below) echo '201, 300' ;;
+                  above) echo '100, 199' ;;
+                  drift) echo 202 ;;
+                  low) echo 999 ;;
+                  *)
+                    case "$*" in
+                      *power.min*) echo '100, 200' ;;
+                      *power.limit*) echo 201 ;;
+                      *clocks.max*) echo 1000 ;;
+                      *) exit 1 ;;
+                    esac ;;
+                esac
+
+        - name: Reject unsafe driver settings
+          ansible.builtin.include_tasks: tasks/driver_refusal.yml
+          loop:
+            - {entry: preflight, report: absent, guard: lspci}
+            - {entry: preflight, report: unpinned, guard: pinning}
+            - {entry: kernel_pair_verify, report: missing, guard: dkms_status}
+            - {entry: clock_range, report: disabled, guard: driver_enabled}
+            - {entry: clock_range, report: docker, guard: virtualization_type}
+            - {entry: clock_range, report: string, clock: invalid, guard: type_debug}
+            - {entry: clock_range, report: zero, clock: 0, guard: '> 0'}
+            - {entry: clock_range, report: nouveau, guard: nouveau}
+            - {entry: clock_range, report: empty, guard: stdout_lines}
+            - {entry: clock_range, report: low, guard: '<='}
+            - {entry: power_range, report: empty, guard: stdout_lines}
+            - {entry: power_range, report: below, guard: first}
+            - {entry: power_range, report: above, guard: last}
+            - {entry: power_readback, report: empty, guard: stdout_lines}
+            - {entry: power_readback, report: drift, guard: abs}
+          loop_control:
+            loop_var: driver_case
+
+        - name: Accept a matching kernel, exact ceilings and a one-watt difference
+          ansible.builtin.include_role:
+            name: nvidia_driver
+            tasks_from: "{{ driver_entry }}"
+          loop: [preflight, kernel_pair_verify, clock_range, power_range, power_readback]
+          loop_control:
+            loop_var: driver_entry
+      always:
+        - name: Remove the driver stand-ins
+          ansible.builtin.file:
+            path: "{{ driver_bin.path }}"
+            state: absent

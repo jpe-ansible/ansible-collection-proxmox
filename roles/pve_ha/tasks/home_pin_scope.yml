@@ -1,0 +1,54 @@
+---
+- name: Resolve the CONTAINER hostnames that must be pinned to their home node
+  ansible.builtin.set_fact:
+    pve_ha_pinned_hostnames: >-
+      {{ ((containers_from_tofu | default({})) | dict2items
+          | map(attribute='key') | list
+          if pve_ha_manage_all | bool else pve_ha_ct_hostnames)
+         | reject('in', pve_ha_replication_ct_hostnames)
+         | reject('in', pve_ha_unsafe_singletons | default([]))
+         | list }}
+
+- name: Resolve the VM names that must be pinned to their home node
+  ansible.builtin.set_fact:
+    pve_ha_pinned_vm_names: >-
+      {{ ((vms_from_tofu | default({})) | dict2items
+          | map(attribute='key') | list
+          if pve_ha_manage_all | bool else pve_ha_vm_names | default([]))
+         | reject('in', pve_ha_replication_vm_names | default([]))
+         | reject('in', pve_ha_unsafe_singletons | default([]))
+         | list }}
+
+- name: Resolve the home-pinned CONTAINER guests, grouped by their home node
+  ansible.builtin.set_fact:
+    pve_ha_home_entries: >-
+      {{ (containers_from_tofu | default({})) | dict2items
+         | selectattr('key', 'in', pve_ha_pinned_hostnames)
+         | selectattr('value.ansible_pct_vmid', 'defined')
+         | selectattr('value.node', 'defined')
+         | list }}
+
+- name: Resolve the home-pinned VM guests, grouped by their home node
+  ansible.builtin.set_fact:
+    pve_ha_home_vm_entries: >-
+      {{ (vms_from_tofu | default({})) | dict2items
+         | selectattr('key', 'in', pve_ha_pinned_vm_names)
+         | selectattr('value.vmid', 'defined')
+         | selectattr('value.node', 'defined')
+         | list }}
+
+- name: Resolve pinnable CONTAINERS that carry no home node
+  ansible.builtin.set_fact:
+    pve_ha_unpinnable_hosts: >-
+      {{ (containers_from_tofu | default({})) | dict2items
+         | selectattr('key', 'in', pve_ha_pinned_hostnames)
+         | rejectattr('value.node', 'defined')
+         | map(attribute='key') | list }}
+
+- name: Resolve pinnable VMs that carry no home node
+  ansible.builtin.set_fact:
+    pve_ha_unpinnable_vm_hosts: >-
+      {{ (vms_from_tofu | default({})) | dict2items
+         | selectattr('key', 'in', pve_ha_pinned_vm_names)
+         | rejectattr('value.node', 'defined')
+         | map(attribute='key') | list }}

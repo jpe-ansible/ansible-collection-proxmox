@@ -1,0 +1,202 @@
+---
+- name: Verify hardware and driver pinning
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Blacklist the nouveau driver
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/blacklist-nouveau.conf
+    content: |
+      # Ansible managed - nvidia_driver role
+      # nouveau binds the card at boot and the NVIDIA kernel module cannot load
+      # while it holds the device. Takes effect on the next reboot.
+      blacklist nouveau
+      options nouveau modeset=0
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Regenerate the initramfs
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_blacklist_nouveau | bool
+  tags:
+    - nvidia_driver
+
+- name: Add NVIDIA's apt repository
+  ansible.builtin.deb822_repository:
+    name: nvidia-cuda
+    types: deb
+    uris: "{{ nvidia_driver_repo_uri | trim }}"
+    suites: /
+    signed_by: "{{ nvidia_driver_repo_key_url | trim }}"
+    enabled: true
+    state: present
+  when:
+    - nvidia_driver_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+
+- name: Install the kernel headers DKMS builds against
+  ansible.builtin.apt:
+    name: "{{ nvidia_driver_header_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ nvidia_driver_apt_cache_valid_time | int }}"
+  when:
+    - nvidia_driver_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+
+- name: Install the NVIDIA driver version pin before resolving driver dependencies
+  ansible.builtin.apt:
+    name: "{{ nvidia_driver_packages | select('match', '^nvidia-driver-pinning-') | list }}"
+    state: present
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_packages | select('match', '^nvidia-driver-pinning-') | list | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+
+- name: Install NVIDIA host support and build packages
+  ansible.builtin.apt:
+    name: >-
+      {{ nvidia_driver_packages_extra +
+      (['cmake'] if nvidia_driver_nvbandwidth_enabled | bool else []) }}
+    state: present
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_packages_extra | length > 0 or nvidia_driver_nvbandwidth_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+    - nvidia_driver_nvbandwidth
+
+- name: Install the NVIDIA driver packages at the declared version
+  ansible.builtin.apt:
+    name: "{{ nvidia_driver_packages | reject('match', '^nvidia-driver-pinning-') | list }}"
+    state: present
+    allow_downgrade: "{{ nvidia_driver_packages | select('search', '=') | list | length > 0 }}"
+    update_cache: false
+  notify: Regenerate the initramfs
+  when:
+    - nvidia_driver_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+
+- name: Remove excluded DKMS series and assert the module for the running kernel
+  ansible.builtin.include_tasks: kernel_pair_verify.yml
+  tags:
+    - nvidia_driver
+
+- name: Manage the optional GPU Burn tool
+  ansible.builtin.include_tasks:
+    file: gpu_burn.yml
+    apply:
+      tags:
+        - nvidia_driver
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_gpu_burn_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+
+- name: Build optional NVIDIA nvbandwidth utility
+  ansible.builtin.include_tasks:
+    file: nvbandwidth.yml
+    apply:
+      environment:
+        PATH: >-
+          {{ nvidia_driver_gpu_burn_cuda_path }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      tags:
+        - nvidia_driver
+        - nvidia_driver_nvbandwidth
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_nvbandwidth_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+    - nvidia_driver_nvbandwidth
+
+- name: Check whether nouveau is still holding the GPU
+  ansible.builtin.command:
+    cmd: lsmod
+  register: nvidia_driver_lsmod
+  changed_when: false
+  # Read-only; a check run needs the live value to preview the driver state.
+  check_mode: false
+  when:
+    - nvidia_driver_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+    - nvidia_driver_power_limit
+    - nvidia_driver_graphics_clock
+
+- name: Configure the optional NVIDIA graphics-clock lock
+  ansible.builtin.import_tasks: graphics_clock.yml
+  tags:
+    - nvidia_driver
+    - nvidia_driver_graphics_clock
+
+- name: Enable nvidia-persistenced so the driver stays resident
+  ansible.builtin.systemd_service:
+    name: nvidia-persistenced
+    enabled: true
+    state: "{{ 'started' if 'nouveau' not in nvidia_driver_lsmod.stdout else omit }}"
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_persistenced_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+
+- name: Install the boot-time NVIDIA device-node unit
+  ansible.builtin.template:
+    src: nvidia-device-nodes.service.j2
+    dest: "/etc/systemd/system/{{ nvidia_driver_device_nodes_unit_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_device_nodes_unit_enabled | bool
+  tags:
+    - nvidia_driver
+
+- name: Enable the boot-time NVIDIA device-node unit
+  ansible.builtin.systemd_service:
+    name: "{{ nvidia_driver_device_nodes_unit_name }}"
+    enabled: true
+    daemon_reload: true
+    state: "{{ 'started' if 'nouveau' not in nvidia_driver_lsmod.stdout else omit }}"
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_device_nodes_unit_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+
+- name: Configure the NVIDIA power limit
+  ansible.builtin.import_tasks: power_limit.yml
+  tags:
+    - nvidia_driver
+    - nvidia_driver_power_limit
+
+- name: Report that a reboot is required to complete the driver switch
+  ansible.builtin.debug:
+    msg: >-
+      REBOOT REQUIRED on {{ inventory_hostname }}: nouveau is still loaded, so
+      the NVIDIA kernel module cannot bind the GPU yet. Reboot inside a
+      maintenance window, then confirm both `nvidia-smi` and the presence of
+      /dev/nvidia* character devices.
+  when:
+    - nvidia_driver_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+    - "'nouveau' in nvidia_driver_lsmod.stdout"
+  tags:
+    - nvidia_driver

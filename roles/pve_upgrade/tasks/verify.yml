@@ -1,0 +1,52 @@
+---
+- name: Wait for quorum and HA resources after reboot
+  when: pve_upgrade_reboot_result.rebooted | default(false)
+  block:
+    - name: Wait for every expected vote after the reboot
+      ansible.builtin.include_tasks: wait_full_quorum.yml
+
+    - name: Wait for HA resources to clear error and fence states
+      ansible.builtin.command:
+        cmd: pvesh get /cluster/ha/resources --output-format json
+      register: pve_upgrade_ha_resources_after_reboot
+      until: pve_upgrade_ha_resources_after_reboot is succeeded
+      failed_when: >-
+        pve_upgrade_ha_resources_after_reboot.rc != 0
+        or
+        (pve_upgrade_ha_resources_after_reboot.stdout | from_json
+        | selectattr('status', 'defined')
+        | selectattr('status', 'search', '(?i)(error|fenc)')
+        | list | length != 0)
+        or
+        (pve_upgrade_ha_resources_after_reboot.stdout | from_json
+        | selectattr('state', 'defined')
+        | selectattr('state', 'search', '(?i)(error|fenc)')
+        | list | length != 0)
+      retries: "{{ pve_upgrade_reboot_timeout | int // 10 }}"
+      delay: 10
+      changed_when: false
+      check_mode: false
+
+# pveversion is read-only, but skip the verify in check mode: a dry run has
+# not actually upgraded anything, so asserting the new version would falsely
+# fail.
+- name: Query Proxmox VE version
+  ansible.builtin.command:
+    cmd: pveversion
+  register: pve_upgrade_pveversion
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Assert the Proxmox VE major version is unchanged
+  ansible.builtin.assert:
+    that:
+      - pve_upgrade_major_before | length == 1
+      - pve_upgrade_major_before == (pve_upgrade_pveversion.stdout | regex_findall('pve-manager/([0-9]+)'))
+    success_msg: "pveversion reports {{ pve_upgrade_pveversion.stdout }}"
+    fail_msg: >-
+      pveversion changed major version or was unreadable: before
+      {{ pve_upgrade_pveversion_before.stdout }}, after
+      {{ pve_upgrade_pveversion.stdout }}.
+  vars:
+    pve_upgrade_major_before: "{{ pve_upgrade_pveversion_before.stdout | regex_findall('pve-manager/([0-9]+)') }}"
+  when: not ansible_check_mode

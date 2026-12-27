@@ -91,3 +91,18 @@
 
 - name: Verify pve_guest_evacuation_lxc_managed_volumes contracts
   ansible.builtin.import_playbook: pve_guest_evacuation_lxc_managed_volumes.yml
+
+- name: Verify snapshot creation and refusals
+  ansible.builtin.import_playbook: pve_snapshot.yml
+
+- name: Verify repository template selection
+  ansible.builtin.import_playbook: pve_repositories.yml
+
+- name: Verify guarded upgrades and drain choices
+  ansible.builtin.import_playbook: pve_upgrade.yml
+
+- name: Verify driver hardware and settings guards
+  ansible.builtin.import_playbook: nvidia_driver.yml
+
+- name: Verify high availability and replication guards
+  ansible.builtin.import_playbook: pve_ha.yml

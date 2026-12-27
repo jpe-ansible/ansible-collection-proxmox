@@ -1,0 +1,23 @@
+---
+oci_app_upgrade_dry_run: true
+oci_app_upgrade_holder_vmid_base: 990000
+oci_app_upgrade_backup_storage: ""
+oci_app_upgrade_shutdown_timeout: 120
+oci_app_upgrade_health_retries: 60
+oci_app_upgrade_health_delay: 10
+oci_app_upgrade_ntfy_url: ""
+oci_app_upgrade_create_keys:
+  - hostname
+  - cores
+  - memory
+  - swap
+  - unprivileged
+  - features
+  - env
+  - tags
+  - onboot
+  - startup
+  - nameserver
+  - searchdomain
+  - timezone
+  - ostype

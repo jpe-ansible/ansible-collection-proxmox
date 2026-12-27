@@ -1,0 +1,13 @@
+---
+pve_ha_ct_hostnames: >-
+  {{ (containers_from_tofu | default({}) | dict2items)
+     | selectattr('value.tags', 'defined')
+     | selectattr('value.tags', 'contains', 'ha-managed')
+     | map(attribute='key') | list }}
+pve_ha_extra_sids: []
+
+pve_ha_vm_names: >-
+  {{ (vms_from_tofu | default({}) | dict2items)
+     | selectattr('value.tags', 'defined')
+     | selectattr('value.tags', 'contains', 'ha-managed')
+     | map(attribute='key') | list }}
