@@ -1,0 +1,22 @@
+---
+- name: Test media admission
+  block:
+    - name: Try the invalid declaration
+      ansible.builtin.include_role:
+        name: media_lxc_features
+      vars:
+        media_lxc_features_map: "{{ rejected.policy | default({'example': {'mounts': []}}) }}"
+        media_lxc_features_service_vmids: "{{ rejected.ids | default({'example': 101}) }}"
+        media_lxc_features_data_gid: "{{ rejected.gid | default(2400) }}"
+        media_lxc_features_data_directories: "{{ rejected.dirs | default([]) }}"
+        media_lxc_features_nfs_mounts: "{{ rejected.nfs | default([]) }}"
+
+    - name: Fail if the declaration passed admission
+      ansible.builtin.fail:
+        msg: An invalid configuration was accepted
+  rescue:
+    - name: Confirm the intended refusal
+      ansible.builtin.assert:
+        that: >-
+          rejected.reason in (ansible_failed_result.results | default([ansible_failed_result])
+          | selectattr('msg', 'defined') | map(attribute='msg') | join(' '))

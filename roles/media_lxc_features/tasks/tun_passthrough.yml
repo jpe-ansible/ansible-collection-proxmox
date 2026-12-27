@@ -1,0 +1,64 @@
+---
+- name: "Remove stale tun blockinfile markers on {{ media_ct.key }}"
+  ansible.builtin.lineinfile:
+    path: "/etc/pve/lxc/{{ media_ct.key }}.conf"
+    regexp: "ANSIBLE MANAGED BLOCK media_lxc_features tun"
+    state: absent
+  when: media_ct.value.tun | default(false)
+  tags:
+    - media_lxc_features
+
+- name: "Read the LXC config to compare the tun passthrough on {{ media_ct.key }}"
+  ansible.builtin.slurp:
+    src: "/etc/pve/lxc/{{ media_ct.key }}.conf"
+  register: media_lxc_features_tun_conf_raw
+  when: media_ct.value.tun | default(false)
+  tags:
+    - media_lxc_features
+
+- name: "Compute the present tun line-set on {{ media_ct.key }}"
+  ansible.builtin.set_fact:
+    media_lxc_features_cur_tun: >-
+      {{
+        (media_lxc_features_tun_conf_raw.content | b64decode).splitlines()
+        | map('trim')
+        | select('match', '^lxc\.cgroup2\.devices\.allow:\s*c ' ~ media_lxc_features_tun_major ~ ':' ~ media_lxc_features_tun_minor ~ ' '
+          ~ '|^lxc\.mount\.entry:\s*/dev/net/tun ')
+        | list
+      }}
+  when: media_ct.value.tun | default(false)
+  tags:
+    - media_lxc_features
+
+- name: "Reconcile the /dev/net/tun passthrough on {{ media_ct.key }}"
+  when:
+    - media_ct.value.tun | default(false)
+    - (media_lxc_features_cur_tun | sort)
+      != (media_lxc_features_tun_lines | map('trim') | sort)
+  tags:
+    - media_lxc_features
+  block:
+    - name: "Drop any existing tun cgroup-allow line on {{ media_ct.key }}"
+      ansible.builtin.lineinfile:
+        path: "/etc/pve/lxc/{{ media_ct.key }}.conf"
+        regexp: '^lxc\.cgroup2\.devices\.allow:\s*c {{ media_lxc_features_tun_major }}:{{ media_lxc_features_tun_minor }} '
+        state: absent
+
+    - name: "Drop any existing tun mount-entry line on {{ media_ct.key }}"
+      ansible.builtin.lineinfile:
+        path: "/etc/pve/lxc/{{ media_ct.key }}.conf"
+        regexp: '^lxc\.mount\.entry:\s*/dev/net/tun '
+        state: absent
+
+    - name: "Write the desired tun passthrough lines on {{ media_ct.key }}"
+      ansible.builtin.lineinfile:
+        path: "/etc/pve/lxc/{{ media_ct.key }}.conf"
+        line: "{{ item }}"
+        insertafter: EOF
+        state: present
+      loop: "{{ media_lxc_features_tun_lines }}"
+      notify: Restart changed media containers
+
+    - name: "Record tun-passthrough change for container {{ media_ct.key }}"
+      ansible.builtin.set_fact:
+        media_lxc_features_changed: "{{ media_lxc_features_changed | default([]) + [media_ct.key] }}"

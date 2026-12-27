@@ -1,0 +1,62 @@
+---
+- name: "Require a GGUF or a pinned hf_revision for {{ llm_model_store_seed_model.name }}"
+  ansible.builtin.assert:
+    that:
+      - >-
+        (llm_model_store_seed_model.gguf is defined)
+        or (llm_model_store_seed_model.hf_revision | default('') is match('^[0-9a-f]{40}$'))
+    fail_msg: >-
+      {{ llm_model_store_seed_model.hf_repo }} has neither a gguf file nor a
+      40-character hex hf_revision. Refusing to guess which files to seed.
+    quiet: true
+
+- name: "Resolve the pinned HuggingFace blob metadata for {{ llm_model_store_seed_model.name }}"
+  ansible.builtin.uri:
+    url: >-
+      https://huggingface.co/api/models/{{ llm_model_store_seed_model.hf_repo }}/revision/{{ llm_model_store_seed_model.hf_revision }}?blobs=true
+    return_content: true
+    timeout: "{{ llm_model_store_seed_timeout }}"
+  register: llm_model_store_seed_hf_meta
+  changed_when: false
+  check_mode: false
+  when: llm_model_store_seed_model.gguf is defined
+
+- name: "Read the pinned file tree for {{ llm_model_store_seed_model.name }}"
+  ansible.builtin.uri:
+    url: >-
+      https://huggingface.co/api/models/{{ llm_model_store_seed_model.hf_repo }}/tree/{{ llm_model_store_seed_model.hf_revision }}?recursive=true
+    return_content: true
+    timeout: "{{ llm_model_store_seed_timeout }}"
+  register: llm_model_store_seed_hf_tree
+  changed_when: false
+  check_mode: false
+  when: llm_model_store_seed_model.gguf is not defined
+
+- name: Require the pinned file tree to fit one page
+  ansible.builtin.include_tasks: assert_tree_single_page.yml
+  when: llm_model_store_seed_model.gguf is not defined
+
+- name: Select the files declared for this model
+  ansible.builtin.include_tasks: select_model_files.yml
+
+- name: "Create the model directory {{ llm_model_store_seed_file_dir }}"
+  ansible.builtin.file:
+    path: "{{ llm_model_store_seed_file_dir }}"
+    state: directory
+    mode: "0755"
+    owner: root
+    group: root
+  when: llm_model_store_seed_model.gguf is not defined
+
+- name: Ensure git is present to verify Hub files without an LFS sha256
+  ansible.builtin.package:
+    name: git
+    state: present
+  when: llm_model_store_seed_tree_files | selectattr('lfs', 'undefined') | list | length > 0
+
+- name: Seed each declared model file into the flat model store
+  ansible.builtin.include_tasks: seed_file.yml
+  loop: "{{ llm_model_store_seed_files }}"
+  loop_control:
+    loop_var: llm_model_store_seed_file
+    label: "{{ llm_model_store_seed_file }}"

@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.pve_backup_jobs - reconcile scheduled backup jobs and container backup flags.

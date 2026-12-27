@@ -1,0 +1,329 @@
+---
+- name: Configure CoolerControl fan management
+  when: fan_control | default(false) | bool
+  module_defaults:
+    ansible.builtin.uri:
+      follow_redirects: none
+      use_proxy: false
+      use_netrc: false
+  block:
+    - name: Require a supported active fan mode
+      ansible.builtin.assert:
+        that:
+          - fan_control_active_mode in ['raised', 'benchmark-100']
+        fail_msg: fan_control_active_mode must be raised or benchmark-100.
+        quiet: true
+
+    - name: Require Debian 13
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Debian'
+          - ansible_facts.distribution_major_version == '13'
+        fail_msg: CoolerControl installation is supported here only on Debian 13.
+        quiet: true
+
+    - name: Require explicit API and credential inputs
+      ansible.builtin.assert:
+        that:
+          - fan_control_api_url | default('') is match('^https?://[^\\s]+$')
+          - fan_control_bao_addr | default('') is match('^https?://[^\\s]+$')
+          - fan_control_bao_token | default('', true) | trim | length > 0
+          - fan_control_bao_kv_mount | default('', true) | trim | length > 0
+          - fan_control_bao_path | default('', true) | trim | length > 0
+      no_log: true
+
+    - name: Require caller-provided raised curves and identifiers
+      ansible.builtin.assert:
+        that:
+          - fan_control_board_curve | default([]) | length > 0
+          - fan_control_gpu_curve | default([]) | length > 0
+          - fan_control_function_uid | default('', true) | trim | length > 0
+          - fan_control_board_profile_uid | default('', true) | trim | length > 0
+          - fan_control_gpu_profile_uid | default('', true) | trim | length > 0
+          - fan_control_board_profile_uid != fan_control_gpu_profile_uid
+      when: fan_control_active_mode == 'raised'
+
+    - name: Install APT repository prerequisites
+      ansible.builtin.apt:
+        name:
+          - curl
+          - jq
+          - python3-debian
+        state: present
+
+    - name: Install CoolerControl archive key
+      ansible.builtin.get_url:
+        url: https://apt.coolercontrol.org/coolercontrol-archive-keyring.gpg
+        dest: /usr/share/keyrings/coolercontrol-archive-keyring.gpg
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Configure the official CoolerControl stable repository
+      ansible.builtin.deb822_repository:
+        name: coolercontrol
+        types: [deb]
+        uris: [https://apt.coolercontrol.org/debian]
+        suites: [stable]
+        components: [main]
+        signed_by: /usr/share/keyrings/coolercontrol-archive-keyring.gpg
+        state: present
+      register: _fan_control_repository
+
+    - name: Install CoolerControl and the it87 DKMS module
+      ansible.builtin.apt:
+        name:
+          - "coolercontrold={{ fan_control_coolercontrol_version }}"
+          - it87-dkms
+        state: present
+        update_cache: true
+      when:
+        - not ansible_check_mode or not (_fan_control_repository.changed | default(false))
+      register: _fan_control_install
+
+    - name: Enable and start CoolerControl daemon
+      ansible.builtin.systemd_service:
+        name: coolercontrold.service
+        enabled: true
+        state: started
+      when:
+        - not ansible_check_mode or (_fan_control_install is not skipped and _fan_control_install is not changed)
+
+    - name: Read and require the CoolerControl write token
+      ansible.builtin.include_tasks: read_openbao_token.yml
+
+    - name: Skip pending daemon configuration in check mode
+      ansible.builtin.meta: end_role
+      when:
+        - ansible_check_mode
+        - _fan_control_install is skipped or _fan_control_install is changed
+
+    - name: Retain the CoolerControl bearer header for this converge
+      ansible.builtin.set_fact:
+        fan_control_api_headers:
+          Authorization: "Bearer {{ _fan_control_openbao_secret.secret.fan_control_write_token }}"
+      no_log: true
+
+    - name: Store the CoolerControl bearer header for boot activation
+      ansible.builtin.copy:
+        content: "Authorization: Bearer {{ _fan_control_openbao_secret.secret.fan_control_write_token }}\n"
+        dest: /etc/coolercontrol/fan-control.headers
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Wait for the local CoolerControl API
+      ansible.builtin.uri:
+        url: "{{ fan_control_api_url }}/devices"
+        method: GET
+        headers: "{{ fan_control_api_headers }}"
+        return_content: true
+        status_code: 200
+      register: _fan_control_devices
+      retries: 12
+      delay: 5
+      until: _fan_control_devices.status | default(0) == 200
+      no_log: true
+      changed_when: false
+      check_mode: false
+
+    - name: Verify temperature sources and channel coverage
+      ansible.builtin.import_tasks: discover.yml
+
+    - name: Read every host PWM and fan RPM before max mode
+      ansible.builtin.command:
+        argv:
+          - find
+          - -L
+          - /sys/class/hwmon
+          - -regextype
+          - posix-extended
+          - -type
+          - f
+          - (
+          - -regex
+          - .*/name
+          - -o
+          - -regex
+          - .*/pwm[0-9]+
+          - -o
+          - -regex
+          - .*/pwm[0-9]+_enable
+          - -o
+          - -regex
+          - .*/fan[0-9]+_input
+          - )
+          - -print
+          - -exec
+          - cat
+          - "{}"
+          - ";"
+      register: _fan_control_hwmon_before
+      changed_when: false
+      check_mode: false
+      when: fan_control_active_mode == 'benchmark-100'
+
+    - name: Report every host PWM and fan RPM before max mode
+      ansible.builtin.debug:
+        var: _fan_control_hwmon_before.stdout_lines
+      when: fan_control_active_mode == 'benchmark-100'
+
+    - name: Select temperature sources for the raised curves
+      ansible.builtin.set_fact:
+        fan_control_cpu_temp_source:
+          device_uid: "{{ fan_control_cpu_devices[0].uid }}"
+          temp_name: "{{ fan_control_cpu_devices[0].info.temps | dict2items | map(attribute='key') | first }}"
+        fan_control_gpu_temp_source:
+          device_uid: "{{ fan_control_gpu_devices[0].uid }}"
+          temp_name: "{{ fan_control_gpu_devices[0].info.temps | dict2items | map(attribute='key') | first }}"
+      when: fan_control_active_mode == 'raised'
+
+    - name: Read configured functions
+      ansible.builtin.uri:
+        url: "{{ fan_control_api_url }}/functions"
+        method: GET
+        headers: "{{ fan_control_api_headers }}"
+        return_content: true
+        status_code: 200
+      register: _fan_control_functions
+      no_log: true
+      changed_when: false
+      check_mode: false
+      when: fan_control_active_mode == 'raised'
+
+    - name: Create or update the identity function
+      ansible.builtin.uri:
+        url: "{{ fan_control_api_url }}/functions"
+        method: >-
+          {{ 'PUT' if (_fan_control_functions.json.functions
+          | selectattr('uid', 'equalto', fan_control_function_uid) | list | length) > 0
+          else 'POST' }}
+        headers: "{{ fan_control_api_headers }}"
+        body_format: json
+        body:
+          uid: "{{ fan_control_function_uid }}"
+          name: Raised response
+          f_type: Identity
+          duty_minimum: 1
+          duty_maximum: 100
+          step_size_min_decreasing: 1
+          step_size_max_decreasing: 100
+          threshold_hopping: false
+        status_code: [200, 201]
+      no_log: true
+      when: fan_control_active_mode == 'raised'
+
+    - name: Read configured profiles
+      ansible.builtin.uri:
+        url: "{{ fan_control_api_url }}/profiles"
+        method: GET
+        headers: "{{ fan_control_api_headers }}"
+        return_content: true
+        status_code: 200
+      register: _fan_control_profiles
+      no_log: true
+      changed_when: false
+      check_mode: false
+      when: fan_control_active_mode == 'raised'
+
+    - name: Create or update raised profiles
+      ansible.builtin.uri:
+        url: "{{ fan_control_api_url }}/profiles"
+        method: >-
+          {{ 'PUT' if (_fan_control_profiles.json.profiles
+          | selectattr('uid', 'equalto', item.uid) | list | length) > 0
+          else 'POST' }}
+        headers: "{{ fan_control_api_headers }}"
+        body_format: json
+        body: "{{ item }}"
+        status_code: [200, 201]
+      no_log: true
+      loop:
+        - uid: "{{ fan_control_board_profile_uid }}"
+          name: Raised motherboard
+          function_uid: "{{ fan_control_function_uid }}"
+          p_type: Graph
+          temp_source: "{{ fan_control_cpu_temp_source }}"
+          speed_profile: "{{ fan_control_board_curve }}"
+        - uid: "{{ fan_control_gpu_profile_uid }}"
+          name: Raised GPU
+          function_uid: "{{ fan_control_function_uid }}"
+          p_type: Graph
+          temp_source: "{{ fan_control_gpu_temp_source }}"
+          speed_profile: "{{ fan_control_gpu_curve }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: fan_control_active_mode == 'raised'
+
+    - name: Apply the raised profile to every controllable board and GPU fan
+      ansible.builtin.uri:
+        url: >-
+          {{ fan_control_api_url }}/devices/{{ item.device_uid | urlencode
+          }}/settings/{{ item.channel_name | urlencode }}/profile
+        method: PUT
+        headers: "{{ fan_control_api_headers }}"
+        body_format: json
+        body:
+          profile_uid: >-
+            {{ fan_control_gpu_profile_uid if item.d_type == 'GPU'
+            else fan_control_board_profile_uid }}
+        status_code: 200
+      loop: "{{ fan_control_channels }}"
+      loop_control:
+        label: "{{ item.device_name }} {{ item.channel_name }}"
+      no_log: true
+      when: fan_control_active_mode == 'raised'
+
+    - name: Read existing modes
+      ansible.builtin.uri:
+        url: "{{ fan_control_api_url }}/modes"
+        method: GET
+        headers: "{{ fan_control_api_headers }}"
+        return_content: true
+        status_code: 200
+      register: _fan_control_modes
+      no_log: true
+      changed_when: false
+      check_mode: false
+
+    - name: Save profiles and activate the selected mode
+      ansible.builtin.import_tasks: activate.yml
+
+    - name: Read every host PWM and fan RPM after max mode
+      ansible.builtin.command:
+        argv:
+          - find
+          - -L
+          - /sys/class/hwmon
+          - -regextype
+          - posix-extended
+          - -type
+          - f
+          - (
+          - -regex
+          - .*/name
+          - -o
+          - -regex
+          - .*/pwm[0-9]+
+          - -o
+          - -regex
+          - .*/pwm[0-9]+_enable
+          - -o
+          - -regex
+          - .*/fan[0-9]+_input
+          - )
+          - -print
+          - -exec
+          - cat
+          - "{}"
+          - ";"
+      register: _fan_control_hwmon_after
+      changed_when: false
+      check_mode: false
+      when: fan_control_active_mode == 'benchmark-100'
+
+    - name: Report every host PWM and fan RPM after max mode
+      ansible.builtin.debug:
+        var: _fan_control_hwmon_after.stdout_lines
+      when: fan_control_active_mode == 'benchmark-100'

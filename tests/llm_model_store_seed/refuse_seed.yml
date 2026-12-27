@@ -1,0 +1,24 @@
+---
+- name: Check the refusal on the selected role entry point
+  vars:
+    containers_from_tofu:
+      fixture: "{{ guest | combine(rejected.guest | default({})) }}"
+    llm_model_catalog_models: "{{ rejected.catalog | default([model]) }}"
+  block:
+    - name: Apply incomplete inputs
+      ansible.builtin.include_role:
+        name: llm_model_store_seed
+        tasks_from: "{{ rejected.entry | default('main') }}"
+      vars:
+        llm_model_store_seed_targets: "{{ [guest | combine(rejected.guest | default({}))] }}"
+        llm_model_store_seed_mount_matches: [[]]
+
+    - name: Fail if admission allowed the declaration
+      ansible.builtin.fail:
+        msg: Invalid model store declaration was accepted
+  rescue:
+    - name: Confirm admission stopped the operation for the intended reason
+      ansible.builtin.assert:
+        that: >-
+          rejected.reason in (ansible_failed_result.results | default([ansible_failed_result])
+          | selectattr('msg', 'defined') | map(attribute='msg') | join(' '))

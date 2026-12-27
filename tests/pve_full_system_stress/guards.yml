@@ -1,0 +1,93 @@
+---
+- name: Verify stress guard refusals without starting a campaign
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    test_role: pve_full_system_stress
+    lxc_gpu_features_nvidia_vmids_from_tofu: {example: 101, alias: 101}
+  tasks:
+    - name: Check that ordinary role inclusion never starts a campaign
+      ansible.builtin.include_role:
+        name: pve_full_system_stress
+        public: true
+
+    - name: Require no dispatch
+      ansible.builtin.assert:
+        that:
+          - pve_full_system_stress_tool_checks is not defined
+          - pve_full_system_stress_scheduled is not defined
+
+    - name: Resolve published GPU identities
+      ansible.builtin.include_role:
+        name: pve_full_system_stress
+        tasks_from: resolve_gpu_vmids
+
+    - name: Require unique string VMIDs
+      ansible.builtin.assert:
+        that: pve_full_system_stress_gpu_vmids == ['101']
+
+    - name: Reject invalid stress requests
+      ansible.builtin.include_tasks: ../tasks/hardware_refusal.yml
+      vars:
+        test_entry: "{{ test_case.entry | default('validate') }}"
+        pve_full_system_stress_mode: "{{ test_case.mode | default('start') }}"
+        pve_full_system_stress_profile: "{{ test_case.profile | default('smoke') }}"
+        pve_full_system_stress_stages: "{{ test_case.stages | default(pve_full_system_stress_stage_order) }}"
+        pve_full_system_stress_memory_minutes: "{{ test_case.memory | default(6) }}"
+        pve_full_system_stress_cpu_minutes: "{{ test_case.cpu | default(1) }}"
+        pve_full_system_stress_storage_minutes: "{{ test_case.storage | default(5) }}"
+        pve_full_system_stress_gpu_minutes: "{{ test_case.gpu | default(1) }}"
+        pve_full_system_stress_combined_minutes: "{{ test_case.combined | default(3) }}"
+        pve_full_system_stress_fio_size: "{{ test_case.size | default('1G') }}"
+        pve_full_system_stress_sample_seconds: "{{ test_case.sample | default(30) }}"
+        pve_full_system_stress_stage_transition_seconds: "{{ test_case.transition | default(10) }}"
+        pve_full_system_stress_workload_margin_seconds: "{{ test_case.margin | default(5) }}"
+        pve_full_system_stress_cpu_temp_limit_c: "{{ test_case.limit | default(90) }}"
+        pve_full_system_stress_duration_seconds: 5
+        pve_full_system_stress_rpool: "{{ test_case.pool | default('') }}"
+        pve_full_system_stress_gpu_burn_dir: "{{ test_case.directory | default('') }}"
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+      loop:
+        - name: unknown operation
+          entry: request
+          mode: other
+          refusal: &request Validate the requested full-system stress operation
+        - {name: unknown profile, entry: request, profile: unknown, refusal: *request}
+        - {name: non-list stages, entry: request, stages: cpu, refusal: *request}
+        - {name: no stage, entry: request, stages: [], refusal: *request}
+        - {name: duplicate stage, entry: request, stages: [cpu, cpu], refusal: *request}
+        - {name: unknown stage, entry: request, stages: [other], refusal: *request}
+        - {name: reordered stages, entry: request, stages: [gpu, cpu], refusal: *request}
+        - {name: no memory duration, memory: 0, refusal: &duration Validate stress stage selection and durations}
+        - {name: no CPU duration, cpu: 0, refusal: *duration}
+        - {name: short storage stage, storage: 4, refusal: *duration}
+        - {name: no GPU duration, gpu: 0, refusal: *duration}
+        - {name: no combined duration, combined: 0, refusal: *duration}
+        - {name: CPU as long as memory, cpu: 6, refusal: *duration}
+        - {name: storage as long as memory, storage: 6, refusal: *duration}
+        - {name: GPU as long as memory, gpu: 6, refusal: *duration}
+        - {name: combined as long as memory, combined: 6, refusal: *duration}
+        - {name: invalid fio size, size: 0G, refusal: *duration}
+        - {name: short sampling interval, sample: 4, refusal: *duration}
+        - {name: short transition, transition: 4, refusal: *duration}
+        - {name: no shutdown margin, margin: 0, refusal: *duration}
+        - {name: margin consumes memory stage, margin: 360, refusal: *duration}
+        - {name: no thermal cutoff, limit: 0, refusal: *duration}
+        - {name: no stage time left, entry: run_stage, refusal: Require enough time for a clean stage shutdown}
+        - {name: missing pool, entry: start, refusal: Require explicit stress targets}
+        - {name: invalid pool, entry: start, pool: fixture/other, refusal: Require explicit stress targets}
+        - {name: missing GPU directory, entry: start, pool: fixture, refusal: Require explicit stress targets}
+        - {name: relative GPU directory, entry: start, pool: fixture, directory: relative, refusal: Require explicit stress targets}
+        - name: missing GPU executable
+          entry: gpu_burn
+          directory: "{{ playbook_dir }}/fixtures"
+          refusal: Assert the declared GPU Burn executable is present
+        - {name: missing run identifier, entry: status, refusal: Require a run id returned by the start task}
+
+- name: Exercise local preflight fixtures
+  ansible.builtin.import_playbook: preflight.yml

@@ -1,0 +1,60 @@
+---
+argument_specs:
+  main:
+    short_description: Install perccli64 and verify physical drive passthrough
+    description: Probe the PCI bus and reject drives outside the accepted controller states.
+    options:
+      hba_storcli_enabled:
+        description: Enable controller discovery and drive checks.
+        type: bool
+        default: true
+      hba_storcli_archive_version:
+        description: Vendor package release used in the archive URL and member path.
+        type: str
+        default: "7.2313.0_A14"
+      hba_storcli_archive_url:
+        description: Vendor archive containing the Debian package.
+        type: str
+        default: "https://dl.dell.com/FOLDER09770976M/1/PERCCLI_{{ hba_storcli_archive_version }}_Linux.tar.gz"
+      hba_storcli_archive_checksum:
+        description: Required SHA-256 checksum for the vendor archive.
+        type: str
+        default: "sha256:db518857870e62ac3690ffdafcb16f55d8f69537c21eaa717c1daff4232e0a75"
+      hba_storcli_archive_deb_member:
+        description: Relative path of the Debian package inside the archive.
+        type: str
+        default: "PERCCLI_{{ hba_storcli_archive_version }}_Linux/perccli_007.2313.0000.0000_all.deb"
+      hba_storcli_download_user_agent:
+        description: User agent sent to the download server.
+        type: str
+        default: jacobpevans.proxmox/hba_storcli
+      hba_storcli_package_path:
+        description: Staged Debian package on the managed node. An empty value selects the pinned download.
+        type: path
+        default: ""
+      hba_storcli_binary_name:
+        description: Binary name retained for compatibility. Search paths control discovery.
+        type: str
+        default: perccli64
+      hba_storcli_binary_search_paths:
+        description: Candidate executable paths in search order.
+        type: list
+        elements: path
+        default: [/opt/MegaRAID/perccli/perccli64, /usr/sbin/perccli64, /usr/local/sbin/perccli64]
+      hba_storcli_controller_index:
+        description: Index of the controller to query.
+        type: int
+        default: 0
+      hba_storcli_acceptable_states:
+        description: Physical drive states accepted as passthrough.
+        type: list
+        elements: str
+        default: [JBOD, UGood]
+      hba_storcli_drives:
+        description: Physical drives parsed from the first controller response.
+        type: list
+        elements: dict
+      hba_storcli_bad_drives:
+        description: Drives whose states fall outside the accepted list.
+        type: list
+        elements: dict

@@ -1,0 +1,66 @@
+---
+argument_specs:
+  main:
+    short_description: Reconcile media container mounts, access and device mappings
+    description: Reconcile media container mounts, access and device mappings.
+    options:
+      media_lxc_features_map:
+        description: Service policies with ordered mounts, keyctl, tun and data_idmap.
+        type: dict
+        default: {}
+      media_lxc_features_service_vmids_from_tofu:
+        description: Service to container ID mapping from the caller.
+        type: dict
+        default: {}
+      media_lxc_features_service_vmids:
+        description: Service to container ID mapping. Defaults to the projected service IDs.
+        type: dict
+      media_lxc_features_data_root:
+        description: Existing shared data directory. An empty path disables directory preparation.
+        type: str
+        default: ""
+      media_lxc_features_data_group:
+        description: Host group that owns the shared directory.
+        type: str
+        default: ""
+      media_lxc_features_data_gid:
+        description: Shared nonzero group ID used for shared data and identity mapping. Zero disables it.
+        type: int
+        default: 0
+      media_lxc_features_data_dir_mode:
+        description: Directory permissions including the setgid bit.
+        type: str
+        default: "2775"
+      media_lxc_features_data_directories:
+        description: Directories to create relative to the shared data root.
+        type: list
+        elements: str
+        default: []
+      media_lxc_features_data_idmap_lines:
+        description: LXC user and group mapping lines computed from the base and the shared group ID.
+        type: list
+        elements: str
+      media_lxc_features_unpriv_base:
+        description: First host ID in the unprivileged container range.
+        type: int
+        default: 100000
+      media_lxc_features_tun_major:
+        description: Major number of the tunnel device.
+        type: int
+        default: 10
+      media_lxc_features_tun_minor:
+        description: Minor number of the tunnel device.
+        type: int
+        default: 200
+      media_lxc_features_tun_lines:
+        description: Device permission and bind lines for the tunnel device.
+        type: list
+        elements: str
+      zfs_pools_from_tofu:
+        description: Optional storage declarations with an nfs_mounts list.
+        type: dict
+        default: {}
+      media_lxc_features_nfs_mounts:
+        description: NFS records with src, path and optional opts. Defaults to the projected mounts.
+        type: list
+        elements: dict

@@ -1,0 +1,21 @@
+---
+- name: Verify Docker feature defaults and the host command guard
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: Load the role defaults
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../../roles/docker_lxc_features/defaults/main.yml"
+
+    - name: Require the complete feature string
+      ansible.builtin.assert:
+        that:
+          - docker_lxc_features_desired_tokens == ['nesting=1', 'keyctl=1', 'fuse=1']
+          - docker_lxc_features_desired_features == 'nesting=1,keyctl=1,fuse=1'
+          - ansible_virtualization_type == 'docker'
+
+    - name: Verify pct is unavailable in the test container
+      ansible.builtin.command: which pct
+      register: docker_lxc_features_pct_probe
+      changed_when: false
+      failed_when: docker_lxc_features_pct_probe.rc != 1

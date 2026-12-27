@@ -1,0 +1,54 @@
+---
+- name: "Reconcile config-mount ownership on {{ media_ct.key }}"
+  ansible.builtin.include_tasks: reconcile_config_owner.yml
+  loop: >-
+    {{
+      (media_ct.value.mounts | default([]) | selectattr('owner_user', 'defined') | list)
+      + (media_ct.value.mounts | default([]) | selectattr('owner_uid', 'defined') | list)
+    }}
+  loop_control:
+    loop_var: media_cfg_mp
+    label: >-
+      {{ media_ct.key }} {{ media_cfg_mp.src }} -> owner
+      {{ media_cfg_mp.owner_user | default('uid ' ~ media_cfg_mp.owner_uid | default('?')) }}
+  tags:
+    - media_lxc_features
+
+- name: "Ensure keyctl feature on container {{ media_ct.key }}"
+  when: media_ct.value.keyctl | default(false)
+  tags:
+    - media_lxc_features
+  block:
+    - name: "Parse current features into a token set for {{ media_ct.key }}"
+      ansible.builtin.set_fact:
+        media_lxc_features_cur_tokens: >-
+          {{
+            media_lxc_features_cfg.stdout_lines
+            | select('match', '^features:')
+            | map('regex_replace', '^features:\s*', '')
+            | list | first | default('')
+            | split(',') | select('truthy') | list
+          }}
+
+    - name: "Compute merged feature tokens (keyctl added, nesting preserved) for {{ media_ct.key }}"
+      ansible.builtin.set_fact:
+        media_lxc_features_merged_tokens: >-
+          {{
+            (
+              (media_lxc_features_cur_tokens | reject('match', '^keyctl=') | list)
+              + ['keyctl=1']
+            ) | sort
+          }}
+
+    - name: "Apply merged features to container {{ media_ct.key }}"
+      ansible.builtin.command:
+        cmd: "pct set {{ media_ct.key }} --features {{ media_lxc_features_merged_tokens | join(',') }}"
+      when: (media_lxc_features_cur_tokens | sort) != media_lxc_features_merged_tokens
+      changed_when: true
+      notify: Restart changed media containers
+      register: media_lxc_features_feat_set
+
+    - name: "Record feature change for container {{ media_ct.key }}"
+      ansible.builtin.set_fact:
+        media_lxc_features_changed: "{{ media_lxc_features_changed | default([]) + [media_ct.key] }}"
+      when: media_lxc_features_feat_set is defined and media_lxc_features_feat_set.changed

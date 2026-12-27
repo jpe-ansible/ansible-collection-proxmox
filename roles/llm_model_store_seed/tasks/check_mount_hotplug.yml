@@ -1,0 +1,34 @@
+---
+- name: Reset the still-pending accumulator
+  ansible.builtin.set_fact:
+    llm_model_store_seed_still_pending: []
+
+- name: Identify targets whose new mount is still pending, not yet live
+  ansible.builtin.set_fact:
+    llm_model_store_seed_still_pending: >-
+      {{
+        llm_model_store_seed_still_pending + ([item.0] if (
+          (item.1.stdout | from_json)
+          | selectattr('key', 'equalto', 'mp' ~ llm_model_store_seed_next_mp_idx[item.0.hostname])
+          | selectattr('pending', 'defined')
+          | list | length > 0
+        ) else [])
+      }}
+  loop: "{{ llm_model_store_seed_missing | zip(llm_model_store_seed_pending_after_attach.results) | list }}"
+  loop_control:
+    label: "{{ item.0.hostname }}"
+
+- name: Reset the hotplugged-without-restart accumulator
+  ansible.builtin.set_fact:
+    llm_model_store_seed_hotplugged: []
+
+- name: Identify targets whose new mount hotplugged live (no restart needed)
+  ansible.builtin.set_fact:
+    llm_model_store_seed_hotplugged: >-
+      {{
+        llm_model_store_seed_hotplugged
+        + ([item] if item not in llm_model_store_seed_still_pending else [])
+      }}
+  loop: "{{ llm_model_store_seed_missing }}"
+  loop_control:
+    label: "{{ item.hostname }}"

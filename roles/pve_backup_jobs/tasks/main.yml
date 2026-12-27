@@ -1,0 +1,140 @@
+---
+
+- name: Validate the declared backup job set
+  ansible.builtin.import_tasks: validate.yml
+  tags:
+    - pve_backup_jobs
+
+- name: Set backup=1 on unflagged LXC data mounts
+  ansible.builtin.import_tasks: mount_flags.yml
+  when:
+    - pve_backup_jobs_manage_mount_flags | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - pve_backup_jobs
+
+- name: Reconcile cluster backup jobs from the single config host
+  when:
+    - pve_backup_jobs_manage | bool
+    - pve_backup_jobs_jobs | length > 0
+    - inventory_hostname == pve_backup_jobs_config_host
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - pve_backup_jobs
+  block:
+    - name: Read the PBS target credentials from OpenBao
+      community.hashi_vault.vault_kv2_get:
+        url: "{{ pve_backup_jobs_bao_addr }}"
+        token: "{{ pve_backup_jobs_bao_token }}"
+        engine_mount_point: "{{ pve_backup_jobs_bao_kv_mount }}"
+        path: "{{ pve_backup_jobs_pbs_secret_path }}"
+      register: pve_backup_jobs_pbs_secret
+      delegate_to: localhost
+      become: false
+      no_log: true
+      changed_when: false
+      check_mode: false
+
+    - name: Require every PBS target credential field
+      ansible.builtin.assert:
+        that:
+          - pve_backup_jobs_pbs_secret.secret.PBS_TOKEN_ID | default('', true) | length > 0
+          - pve_backup_jobs_pbs_secret.secret.PBS_TOKEN_SECRET | default('', true) | length > 0
+          - pve_backup_jobs_pbs_secret.secret.PBS_FINGERPRINT | default('', true) | length > 0
+          - pve_backup_jobs_pbs_secret.secret.PBS_DATASTORE | default('', true) | length > 0
+        fail_msg: >-
+          The credential record is missing PBS_TOKEN_ID, PBS_TOKEN_SECRET, PBS_FINGERPRINT or PBS_DATASTORE.
+        quiet: true
+      no_log: true
+
+    - name: Read PVE storage definitions
+      ansible.builtin.command: pvesh get /storage --output-format json
+      register: pve_backup_jobs_storage_list
+      changed_when: false
+      check_mode: false
+
+    - name: Select the declared PBS storage from the PVE storage list
+      ansible.builtin.set_fact:
+        pve_backup_jobs_existing_storage: >-
+          {{ pve_backup_jobs_storage_list.stdout | from_json
+             | selectattr('storage', 'equalto', pve_backup_jobs_storage_id)
+             | first
+             | default({}) }}
+
+    - name: Require the existing PBS storage identity to match
+      ansible.builtin.assert:
+        that:
+          - pve_backup_jobs_existing_storage.type | default('') == 'pbs'
+          - pve_backup_jobs_existing_storage.server | default('') == pve_backup_jobs_pbs_server
+          - pve_backup_jobs_existing_storage.datastore | default('') == pve_backup_jobs_pbs_secret.secret.PBS_DATASTORE
+        fail_msg: >-
+          PBS storage {{ pve_backup_jobs_storage_id }} already exists with a different type, server or datastore.
+          Its server and datastore are fixed; remove and re-add it deliberately to change them.
+        quiet: true
+      no_log: true
+      when: pve_backup_jobs_existing_storage | length > 0
+
+    - name: Detect drift in mutable PBS storage settings
+      ansible.builtin.set_fact:
+        pve_backup_jobs_storage_drift: >-
+          {{ pve_backup_jobs_existing_storage | length > 0 and (
+               pve_backup_jobs_existing_storage.username | default('') != pve_backup_jobs_pbs_secret.secret.PBS_TOKEN_ID
+               or pve_backup_jobs_existing_storage.fingerprint | default('') != pve_backup_jobs_pbs_secret.secret.PBS_FINGERPRINT
+               or (pve_backup_jobs_existing_storage.content | default('') | string | split(',')
+                   | map('trim') | reject('equalto', '') | unique | list | sort) != ['backup']
+               or (pve_backup_jobs_existing_storage.nodes | default('') | string | split(',')
+                   | map('trim') | reject('equalto', '') | unique | list | sort)
+                  != (pve_backup_jobs_storage_nodes | unique | list | sort)
+             ) }}
+      no_log: true
+
+    - name: Define or update the PBS backup target storage
+      ansible.builtin.command:
+        argv: >-
+          {{ ((pve_backup_jobs_existing_storage | length == 0)
+              | ternary(['pvesh', 'create', '/storage', '--storage', pve_backup_jobs_storage_id, '--type', 'pbs',
+                         '--server', pve_backup_jobs_pbs_server,
+                         '--datastore', pve_backup_jobs_pbs_secret.secret.PBS_DATASTORE, '--disable', '1'],
+                        ['pvesh', 'set', '/storage/' ~ pve_backup_jobs_storage_id]))
+             + ['--username', pve_backup_jobs_pbs_secret.secret.PBS_TOKEN_ID,
+                '--fingerprint', pve_backup_jobs_pbs_secret.secret.PBS_FINGERPRINT,
+                '--content', 'backup',
+                '--nodes', pve_backup_jobs_storage_nodes | join(',')] }}
+      when: pve_backup_jobs_existing_storage | length == 0 or pve_backup_jobs_storage_drift
+      changed_when: true
+      no_log: true
+
+    - name: Create the PVE storage secrets directory
+      ansible.builtin.file:
+        path: /etc/pve/priv/storage
+        state: directory
+        mode: "0700"
+
+    - name: Read the current PBS storage password file
+      ansible.builtin.slurp:
+        src: "/etc/pve/priv/storage/{{ pve_backup_jobs_storage_id }}.pw"
+      register: pve_backup_jobs_pw_current
+      failed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Write the PBS token secret to the storage password file
+      ansible.builtin.command:
+        argv: [dd, "of=/etc/pve/priv/storage/{{ pve_backup_jobs_storage_id }}.pw", status=none]
+        stdin: "{{ pve_backup_jobs_pbs_secret.secret.PBS_TOKEN_SECRET }}"
+      when: >-
+        (pve_backup_jobs_pw_current.content | default('') | b64decode)
+        != pve_backup_jobs_pbs_secret.secret.PBS_TOKEN_SECRET ~ '\n'
+      changed_when: true
+      no_log: true
+
+    - name: Enable the PBS storage once its password file is in place
+      ansible.builtin.command:
+        argv: [pvesh, set, "/storage/{{ pve_backup_jobs_storage_id }}", --delete, disable]
+      when: >-
+        pve_backup_jobs_existing_storage | length == 0
+        or (pve_backup_jobs_existing_storage.disable | default(0) | int) == 1
+      changed_when: true
+
+    - name: Reconcile the live job set against the declaration
+      ansible.builtin.import_tasks: reconcile.yml

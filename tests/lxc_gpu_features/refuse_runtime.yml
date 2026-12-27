@@ -1,0 +1,19 @@
+---
+- name: Test runtime admission against the mock container list
+  vars:
+    ansible_virtualization_type: fixture
+    lxc_gpu_features_engine_handoff_pre_stop: "{{ test_runtime.handoff }}"
+    lxc_gpu_features_nvidia_vmids_from_tofu: "{{ lxc_gpu_features_test_nvidia_vmids }}"
+    lxc_gpu_features_nvidia_device_root: /run/mock-pct
+  block:
+    - name: Apply the requested handoff or device selection
+      ansible.builtin.include_role:
+        name: lxc_gpu_features
+
+    - name: Reject an unexpected success
+      ansible.builtin.fail:
+        msg: An unsafe passthrough request was accepted
+  rescue:
+    - name: Verify the admission failure
+      ansible.builtin.assert:
+        that: test_runtime.reason in ansible_failed_result.msg

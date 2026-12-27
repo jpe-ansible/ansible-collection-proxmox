@@ -1,0 +1,22 @@
+---
+node_watchdog_enabled: false
+node_watchdog_module_map: {}
+node_watchdog_hardware: "{{ tofu_node_hardware | default('') }}"
+node_watchdog_module: >-
+  {{ node_watchdog_module_map.get(node_watchdog_hardware, 'softdog') }}
+node_watchdog_timeout: 60 # seconds before the hardware resets the machine
+node_watchdog_interval: 10 # seconds between liveness checks
+node_watchdog_retries: 3 # consecutive failures tolerated before giving up
+node_watchdog_max_load_1: 48
+node_watchdog_max_load_5: 36
+node_watchdog_max_load_15: 24
+node_watchdog_min_memory: 8192
+node_watchdog_file_checks:
+  - path: /var/log/syslog
+    max_age: 300
+node_watchdog_ping_targets: []
+node_watchdog_test_enabled: true
+node_watchdog_test_binary: /usr/local/sbin/pve-watchdog-test
+node_watchdog_test_timeout: 30
+node_watchdog_test_check_pmxcfs: true
+node_watchdog_arm: true

@@ -1,0 +1,112 @@
+---
+- name: Verify fan control refusals with synthetic devices
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    test_channel: {speed_options: {fixed_enabled: true}}
+    test_cpu: {d_type: CPU, name: processor, info: {temps: {core: {}}}}
+    test_gpu:
+      d_type: GPU
+      name: graphics
+      uid: gpu
+      info: {temps: {core: {}}, channels: {fan: "{{ test_channel }}"}}
+    test_board:
+      d_type: Hwmon
+      name: board
+      uid: board
+      info: {channels: {fan: "{{ test_channel }}"}}
+    test_locked:
+      d_type: Hwmon
+      name: fixed
+      uid: locked
+      info: {channels: {fan: {speed_options: {fixed_enabled: false}}}}
+    fan_control_bao_token: "{{ test_case.credential | default(inventory_hostname | hash('sha256')) }}"
+    fan_control_bao_addr: "{{ test_case.address | default('https://' ~ inventory_hostname) }}"
+  tasks:
+    - name: Load disabled fan control
+      ansible.builtin.include_role:
+        name: fan_control
+        public: true
+
+    - name: Require explicit opt-in
+      ansible.builtin.assert:
+        that:
+          - not (fan_control | default(false) | bool)
+          - _fan_control_install is skipped
+
+    - name: Exercise the fan input and device guards
+      ansible.builtin.include_tasks: tasks/hardware_refusal.yml
+      vars:
+        test_role: fan_control
+        test_entry: "{{ test_case.entry | default('main') }}"
+        fan_control: true
+        fan_control_active_mode: "{{ test_case.mode | default('raised') }}"
+        fan_control_api_url: "{{ test_case.url | default('http://' ~ inventory_hostname) }}"
+        fan_control_bao_kv_mount: "{{ test_case.mount | default('fixture') }}"
+        fan_control_bao_path: "{{ test_case.path | default('fixture') }}"
+        fan_control_board_curve: "{{ test_case.board | default([[30, 80]]) }}"
+        fan_control_gpu_curve: "{{ test_case.gpu | default([[40, 90]]) }}"
+        fan_control_function_uid: "{{ test_case.function | default('identity') }}"
+        fan_control_board_profile_uid: "{{ test_case.board_id | default('board') }}"
+        fan_control_gpu_profile_uid: "{{ test_case.gpu_id | default('graphics') }}"
+        ansible_facts:
+          distribution: "{{ test_case.distribution | default('Debian') }}"
+          distribution_major_version: "{{ test_case.version | default('13') }}"
+        _fan_control_openbao_secret: {secret: {}}
+        _fan_control_devices:
+          json:
+            devices: "{{ test_case.devices | default([]) }}"
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+      loop:
+        - {name: unsupported mode, mode: unknown, refusal: Require a supported active fan mode}
+        - {name: unsupported distribution, distribution: Other, refusal: Require Debian 13}
+        - {name: unsupported version, version: "12", refusal: Require Debian 13}
+        - {name: absent API, url: "", refusal: &inputs Require explicit API and credential inputs}
+        - {name: absent secret endpoint, address: "", refusal: *inputs}
+        - {name: absent read token, credential: "", refusal: *inputs}
+        - {name: absent mount, mount: "", refusal: *inputs}
+        - {name: absent path, path: "", refusal: *inputs}
+        - {name: absent board curve, board: [], refusal: &curves Require caller-provided raised curves and identifiers}
+        - {name: absent GPU curve, gpu: [], refusal: *curves}
+        - {name: absent function, function: "", refusal: *curves}
+        - {name: absent board identifier, board_id: "", refusal: *curves}
+        - {name: absent GPU identifier, gpu_id: "", refusal: *curves}
+        - {name: conflicting profiles, gpu_id: board, refusal: *curves}
+        - {name: absent write token, entry: require_token, refusal: Require the CoolerControl write token}
+        - name: missing CPU
+          entry: discover
+          devices: ["{{ test_gpu }}"]
+          refusal: &temps Require CPU and NVIDIA GPU temperature sources
+        - {name: missing GPU, entry: discover, devices: ["{{ test_cpu }}"], refusal: *temps}
+        - {name: ambiguous GPU, entry: discover, devices: ["{{ test_cpu }}", "{{ test_gpu }}", "{{ test_gpu }}"], refusal: *temps}
+        - name: no board fan
+          entry: discover
+          devices: ["{{ test_cpu }}", "{{ test_gpu }}"]
+          refusal: &channels Require every motherboard and GPU fan channel to be controllable
+        - name: no GPU fan
+          entry: discover
+          devices: ["{{ test_cpu }}", "{{ test_board }}", {d_type: GPU, name: graphics, info: {temps: {core: {}}, channels: {}}}]
+          refusal: *channels
+        - name: partially controllable fans
+          entry: discover
+          mode: benchmark-100
+          devices: ["{{ test_board }}", "{{ test_locked }}"]
+          refusal: *channels
+
+    - name: Discover a complete set of synthetic devices
+      ansible.builtin.include_role:
+        name: fan_control
+        tasks_from: discover
+      vars:
+        _fan_control_devices:
+          json:
+            devices: ["{{ test_cpu }}", "{{ test_board }}", "{{ test_gpu }}"]
+
+    - name: Require only the two controllable channels
+      ansible.builtin.assert:
+        that: fan_control_channels | map(attribute='device_uid') | list == ['board', 'gpu']

@@ -1,0 +1,7 @@
+---
+# renovate: datasource=github-releases depName=codifryed/coolercontrol
+fan_control_coolercontrol_version: "5.0.1"
+fan_control_active_mode: raised
+fan_control_bao_addr: ""
+fan_control_bao_token: ""
+fan_control_bao_kv_mount: secret

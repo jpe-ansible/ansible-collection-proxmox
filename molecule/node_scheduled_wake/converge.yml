@@ -1,0 +1,14 @@
+---
+- name: Render scheduled wake units in Docker
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    node_scheduled_wake_targets:
+      - name: fixture
+        bmc_host: "{{ inventory_hostname }}"
+        on_calendar: ["*-*-* 03:00:00", "*-*-* 15:00:00"]
+    node_scheduled_wake_bmc_username: fixture
+    node_scheduled_wake_bmc_password: "{{ inventory_hostname | hash('sha256') }}"
+  roles:
+    - role: node_scheduled_wake

@@ -1,0 +1,309 @@
+---
+
+- name: Assert every declared job selects exactly one scope and names a storage
+
+  ansible.builtin.assert:
+    that:
+      - item.id | default('') | length > 0
+      - >-
+        ((item.pool | default('', true) | length > 0) | int
+         + (item.all | default(false) | bool | int)
+         + ((item.names is defined) | int)
+         + ((item.tags is defined) | int)) == 1
+      - item.storage | default('') | length > 0
+      - item.schedule | default('') | length > 0
+      - item.vmid is not defined
+      - >-
+        item.names is not defined
+        or (
+          item.names is sequence
+          and item.names is not string
+          and item.names is not mapping
+          and (item.names | length) > 0
+          and (item.names | select('string') | list | length) == (item.names | length)
+          and (item.names | unique | list | length) == (item.names | length)
+        )
+      - >-
+        item.exclude_names is not defined
+        or (
+          (item.exclude_names | default([], true)) is sequence
+          and (item.exclude_names | default([], true)) is not string
+          and (item.exclude_names | default([], true)) is not mapping
+          and (item.exclude_names | default([], true) | select('string') | list | length)
+              == (item.exclude_names | default([], true) | length)
+        )
+      - >-
+        item.exclude_names is not defined
+        or (item.pool | default('', true) | length > 0)
+        or (item.all | default(false) | bool)
+        or (item.tags is defined)
+      - item.names is not defined or item.exclude_names is not defined
+      - item.lockwait | default(pve_backup_jobs_default_lockwait) | int > 0
+    fail_msg: >-
+      Backup job '{{ item.id | default('<no id>') }}' must declare id, exactly
+      one of pool, all: true, a non-empty unique string names list, or a list
+      of tag names, storage and schedule. Raw vmid lists are forbidden;
+      exclude_names requires pool, all or tags and cannot be combined with
+      names. lockwait must be a positive number of minutes.
+    quiet: true
+  loop: "{{ pve_backup_jobs_jobs }}"
+  loop_control:
+    label: "{{ item.id | default('<no id>') }}"
+  tags:
+    - pve_backup_jobs
+
+- name: Assert every change detection mode is one PVE accepts
+  ansible.builtin.assert:
+    that:
+      - item.pbs_change_detection_mode in pve_backup_jobs_supported_change_detection_modes
+    fail_msg: >-
+      Backup job '{{ item.id | default('<no id>') }}' has
+      pbs_change_detection_mode that must be one of
+      {{ pve_backup_jobs_supported_change_detection_modes | join(', ') }}.
+    quiet: true
+  vars:
+    pve_backup_jobs_supported_change_detection_modes:
+      - legacy
+      - data
+      - metadata
+  loop: >-
+    {{ [{'id': 'role default',
+         'pbs_change_detection_mode': pve_backup_jobs_default_pbs_change_detection_mode}]
+       + (pve_backup_jobs_jobs
+          | selectattr('pbs_change_detection_mode', 'defined') | list) }}
+  loop_control:
+    label: "{{ item.id | default('<no id>') }}"
+  tags:
+    - pve_backup_jobs
+
+- name: Assert declared job ids are unique
+
+  ansible.builtin.assert:
+    that:
+      - (pve_backup_jobs_jobs | map(attribute='id') | list | unique | length)
+        == (pve_backup_jobs_jobs | length)
+    fail_msg: "Duplicate backup job id in pve_backup_jobs_jobs; ids must be unique."
+    quiet: true
+  when: pve_backup_jobs_jobs | length > 0
+  tags:
+    - pve_backup_jobs
+
+- name: Assert every named guest exclusion resolves to one desired-state VMID
+  ansible.builtin.assert:
+    that:
+      - >-
+        (item.exclude_names | default([], true) | unique | list | length)
+        == (item.exclude_names | default([], true) | length)
+      - >-
+        (item.exclude_names | default([], true)
+         | reject('in', pve_backup_jobs_tofu_guest_map.keys() | list)
+         | list | length) == 0
+      - >-
+        (item.exclude_names | default([], true)
+         | map('extract', pve_backup_jobs_tofu_guest_map)
+         | selectattr('vmid', 'defined') | list | length)
+        == (item.exclude_names | default([], true) | length)
+      - >-
+        (item.exclude_names | default([], true)
+         | map('extract', pve_backup_jobs_tofu_guest_map)
+         | selectattr('vmid', 'defined') | map(attribute='vmid')
+         | map('int') | select('gt', 0) | list | length)
+        == (item.exclude_names | default([], true) | length)
+    fail_msg: >-
+      Backup job '{{ item.id | default('<no id>') }}' has exclude_names that
+      must be unique names in tofu_data (containers, vms, docker_vms or
+      splunk_vm), each with a positive VMID. Raw VMID lists are not accepted.
+    quiet: true
+  loop: "{{ pve_backup_jobs_jobs }}"
+  loop_control:
+    label: "{{ item.id | default('<no id>') }}"
+  tags:
+    - pve_backup_jobs
+
+- name: Assert every tag exclusion is a list of tag names
+
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.exclude_tags is not defined
+        or (
+          item.exclude_tags is sequence
+          and item.exclude_tags is not string
+          and item.exclude_tags is not mapping
+          and (item.exclude_tags | select('string') | list | length) == (item.exclude_tags | length)
+        )
+      - item.exclude_tags is not defined or item.names is not defined
+    fail_msg: >-
+      Backup job '{{ item.id | default('<no id>') }}' has exclude_tags that must
+      be a list of tag names, and cannot be combined with names.
+    quiet: true
+  loop: "{{ pve_backup_jobs_jobs }}"
+  loop_control:
+    label: "{{ item.id | default('<no id>') }}"
+  tags:
+    - pve_backup_jobs
+
+- name: Assert every tag selection is a list of tag names
+
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.tags is not defined
+        or (
+          item.tags is sequence
+          and item.tags is not string
+          and item.tags is not mapping
+          and (item.tags | select('string') | list | length) == (item.tags | length)
+        )
+    fail_msg: >-
+      Backup job '{{ item.id | default('<no id>') }}' has tags that must
+      be a list of tag names.
+    quiet: true
+  loop: "{{ pve_backup_jobs_jobs }}"
+  loop_control:
+    label: "{{ item.id | default('<no id>') }}"
+  tags:
+    - pve_backup_jobs
+
+- name: Assert every tag selection resolves to a guest with a positive VMID
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.tags is not defined
+        or (
+          query('ansible.builtin.subelements',
+                pve_backup_jobs_tofu_guest_map.values() | list,
+                'tags', {'skip_missing': true})
+          | selectattr('1', 'in', item.tags)
+          | map('first')
+          | selectattr('vmid', 'defined')
+          | map(attribute='vmid') | map('int') | select('gt', 0) | list | length
+        ) > 0
+    fail_msg: >-
+      Backup job '{{ item.id | default('<no id>') }}' has tags that must match
+      at least one guest in tofu_data with a positive VMID.
+    quiet: true
+  loop: "{{ pve_backup_jobs_jobs }}"
+  loop_control:
+    label: "{{ item.id | default('<no id>') }}"
+  tags:
+    - pve_backup_jobs
+
+- name: Assert the data-mount backup selection resolves when enabled
+  ansible.builtin.assert:
+    that:
+      - >-
+        not (pve_backup_jobs_manage_mount_flags | default(false) | bool)
+        or (pve_backup_jobs_mount_flag_guests | default([]) | length) > 0
+    fail_msg: >-
+      pve_backup_jobs: the data-mount backup tag must match at least one
+      container in the published inventory when mount flags are enabled.
+    quiet: true
+  tags:
+    - pve_backup_jobs
+
+- name: Assert every named guest selection resolves to one desired-state VMID
+  ansible.builtin.assert:
+    that:
+      - >-
+        (item.names | default([], true) | reject('in', pve_backup_jobs_tofu_guest_map.keys() | list)
+         | list | length) == 0
+      - >-
+        (item.names | default([], true) | map('extract', pve_backup_jobs_tofu_guest_map)
+         | selectattr('vmid', 'defined') | list | length)
+        == (item.names | default([], true) | length)
+      - >-
+        (item.names | default([], true) | map('extract', pve_backup_jobs_tofu_guest_map)
+         | selectattr('vmid', 'defined') | map(attribute='vmid')
+         | map('int') | select('gt', 0) | list | length)
+        == (item.names | default([], true) | length)
+    fail_msg: >-
+      Backup job '{{ item.id | default('<no id>') }}' has names that must
+      resolve to guests in tofu_data (containers, vms, docker_vms or splunk_vm),
+      each with a positive VMID.
+    quiet: true
+  loop: "{{ pve_backup_jobs_jobs }}"
+  loop_control:
+    label: "{{ item.id | default('<no id>') }}"
+  tags:
+    - pve_backup_jobs
+
+- name: Assert the PBS target is declared when jobs are
+
+  ansible.builtin.assert:
+    that:
+      - pve_backup_jobs_storage_id | length > 0
+      - pve_backup_jobs_pbs_server | length > 0
+      - pve_backup_jobs_pbs_node | length > 0
+      - pve_backup_jobs_storage_nodes | length > 0
+      - pve_backup_jobs_jobs | map(attribute='storage') | reject('equalto', pve_backup_jobs_storage_id) | list | length == 0
+    fail_msg: >-
+      pve_backup_jobs_jobs is non-empty but the PBS target is not fully declared.
+      pve_backup_jobs_storage_id, pve_backup_jobs_pbs_server, pve_backup_jobs_pbs_node
+      and pve_backup_jobs_storage_nodes must be set, and every job must name
+      pve_backup_jobs_storage_id.
+    quiet: true
+  when: pve_backup_jobs_jobs | length > 0
+  tags:
+    - pve_backup_jobs
+
+- name: Assert each job runs on one node and never selects the backup server
+
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.node | default('') | length > 0
+        or item.names is defined or item.tags is defined
+      - item.node | default('') | regex_search(',') is none
+      - >-
+        item.node | default('') not in [pve_backup_jobs_pbs_node, '']
+        or (pve_backup_jobs_pbs_guest_vmid | int > 0
+            and (pve_backup_jobs_pbs_guest_vmid | int) not in
+                (item.names | default([])
+                 | map('extract', pve_backup_jobs_tofu_guest_map)
+                 | map(attribute='vmid') | map('int') | list))
+      - >-
+        item.node | default('') | length > 0 or item.tags is not defined
+        or (pve_backup_jobs_pbs_guest_vmid | int) not in
+           (query('ansible.builtin.subelements',
+                  pve_backup_jobs_tofu_guest_map.values() | list,
+                  'tags', {'skip_missing': true})
+            | selectattr('1', 'in', item.tags)
+            | map('first') | map(attribute='vmid') | map('int') | list)
+    fail_msg: >-
+      Backup job '{{ item.id | default('<no id>') }}' must set node to exactly one
+      node name; only a names or tags job may omit it. On
+      pve_backup_jobs_pbs_node, or with no node, the backup server guest must
+      resolve from pve_backup_jobs_pbs_server, and the job must not select it.
+    quiet: true
+  loop: "{{ pve_backup_jobs_jobs }}"
+  loop_control:
+    label: "{{ item.id | default('<no id>') }}"
+  when: pve_backup_jobs_jobs | length > 0
+  tags:
+    - pve_backup_jobs
+
+- name: Require a single backup writer and an explicit credential location
+  ansible.builtin.assert:
+    that:
+      - pve_backup_jobs_config_host | trim | length > 0
+      - pve_backup_jobs_config_host in ansible_play_hosts_all
+      - pve_backup_jobs_pbs_secret_path | trim | length > 0
+      - pve_backup_jobs_bao_kv_mount | trim | length > 0
+      - pve_backup_jobs_bao_addr | trim | length > 0
+    fail_msg: Supply the writer in this play and the KV endpoint, mount and path.
+    quiet: true
+  when:
+    - pve_backup_jobs_manage | bool
+    - pve_backup_jobs_jobs | length > 0
+  tags:
+    - pve_backup_jobs
+
+- name: Require explicit exclusions before modifying local backup flags
+  ansible.builtin.assert:
+    that: pve_backup_jobs_mount_flag_exclude_vmids is defined
+    fail_msg: Declare the mount flag exclusions, even when the list is empty.
+    quiet: true
+  when: pve_backup_jobs_manage_mount_flags | bool
+  tags:
+    - pve_backup_jobs

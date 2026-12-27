@@ -9,8 +9,10 @@ description: Configure and upgrade Proxmox VE nodes.
 license:
   - Apache-2.0
 dependencies:
+  ansible.posix: ">=2.2.2"
   community.general: ">=10.0.0"
-  community.proxmox: "==2.1.0"
+  community.proxmox: ">=2.1.0"
+  community.hashi_vault: ">=7.1.0"
 tags:
   - infrastructure
   - linux
@@ -27,7 +29,9 @@ build_ignore:
   - .gitleaksignore
   - .worktrees
   - .direnv
+  - .config
   - .github
+  - molecule
   - .envrc
   - .ansible
   - .ansible-lint
@@ -41,4 +45,3 @@ build_ignore:
   - flake.nix
   - flake.lock
   - tests
-  - molecule

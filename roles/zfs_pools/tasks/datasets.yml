@@ -1,0 +1,133 @@
+---
+
+- name: "Check datasets exist in pool {{ zfs_pool.key }}"
+  ansible.builtin.command:
+    cmd: "zfs list -H -o name {{ zfs_pool.key }}/{{ item.key }}"
+  register: zfs_pools_ds_check
+  changed_when: false
+  check_mode: false
+  failed_when: zfs_pools_ds_check.rc not in [0, 1]
+  loop: "{{ zfs_pool.value.datasets | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ zfs_pool.key }}/{{ item.key }}"
+  tags:
+    - zfs_pools
+
+- name: "List datasets still to be created in pool {{ zfs_pool.key }}"
+  ansible.builtin.set_fact:
+    zfs_pools_ds_pending: >-
+      {{ zfs_pools_ds_check.results | rejectattr('rc', 'eq', 0)
+         | map(attribute='item.key') | list }}
+  tags:
+    - zfs_pools
+
+- name: "Create missing datasets in pool {{ zfs_pool.key }}"
+  ansible.builtin.command:
+    cmd: "zfs create -p {{ zfs_pool.key }}/{{ item.key }}"
+  loop: "{{ zfs_pool.value.datasets | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ zfs_pool.key }}/{{ item.key }}"
+    index_var: zfs_pools_ds_idx
+  when: zfs_pools_ds_check.results[zfs_pools_ds_idx].rc != 0
+  register: zfs_pools_ds_create
+  changed_when: true
+  failed_when: zfs_pools_ds_create.rc != 0
+  tags:
+    - zfs_pools
+
+- name: "Read current dataset quotas in pool {{ zfs_pool.key }}"
+  ansible.builtin.command:
+    cmd: "zfs get -Hp -o value quota {{ zfs_pool.key }}/{{ item.key }}"
+  register: zfs_pools_ds_quota
+  changed_when: false
+  check_mode: false
+  # Check mode skips the create above, so a newly declared dataset is still absent here.
+  failed_when: >-
+    zfs_pools_ds_quota.rc != 0
+    and not (ansible_check_mode and 'dataset does not exist' in zfs_pools_ds_quota.stderr)
+  loop: "{{ zfs_pool.value.datasets | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ zfs_pool.key }}/{{ item.key }}"
+  tags:
+    - zfs_pools
+
+- name: "Set dataset quotas in pool {{ zfs_pool.key }}"
+  ansible.builtin.command:
+    cmd: "zfs set quota={{ item.value.quota }} {{ zfs_pool.key }}/{{ item.key }}"
+  loop: "{{ zfs_pool.value.datasets | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ zfs_pool.key }}/{{ item.key }}={{ item.value.quota | default('none') }}"
+    index_var: zfs_pools_ds_idx
+  # A fractional size ("1.6T") is truncated by zfs but rounded by
+  # human_to_bytes, so the two can differ by one byte; that is not drift.
+  when: >-
+    not (item.value.apps_storage_create_only | default(false) | bool
+         and zfs_pools_ds_check.results[zfs_pools_ds_idx].rc == 0)
+    and
+    ((zfs_pools_ds_quota.results[zfs_pools_ds_idx].stdout | int
+      - (0 if item.value.quota | string | lower == 'none' else item.value.quota | human_to_bytes))
+     | abs > 1)
+  register: zfs_pools_ds_quota_set
+  changed_when: true
+  failed_when: zfs_pools_ds_quota_set.rc != 0
+  tags:
+    - zfs_pools
+
+- name: "Apply per-dataset properties in pool {{ zfs_pool.key }}"
+  ansible.builtin.include_tasks: dataset_properties.yml
+  loop: "{{ zfs_pool.value.datasets | default({}) | dict2items }}"
+  loop_control:
+    loop_var: zfs_dataset
+    label: "{{ zfs_pool.key }}/{{ zfs_dataset.key }}"
+    index_var: zfs_pools_ds_check_idx
+  when:
+    - zfs_dataset.value.properties | default({}) | length > 0
+    - not (ansible_check_mode and zfs_dataset.key in zfs_pools_ds_pending)
+    - >-
+      not (zfs_dataset.value.apps_storage_create_only | default(false) | bool
+           and zfs_pools_ds_check.results[zfs_pools_ds_check_idx].rc == 0)
+  tags:
+    - zfs_pools
+
+- name: "Require an NFS export when dataset export permissions are declared in {{ zfs_pool.key }}"
+  ansible.builtin.assert:
+    that:
+      - item.value.nfs_export is defined
+      - item.value.nfs_export is not none
+      - item.value.nfs_export | string | trim | length > 0
+    fail_msg: >-
+      nfs_export_permissions applies only to a dataset with a non-empty
+      nfs_export declaration.
+    quiet: true
+  loop: "{{ zfs_pool.value.datasets | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ zfs_pool.key }}/{{ item.key }}"
+  when: item.value.nfs_export_permissions | default(none) is not none
+  tags:
+    - zfs_pools
+
+- name: "Apply NFS exports in pool {{ zfs_pool.key }}"
+  ansible.builtin.include_tasks: nfs_export.yml
+  loop: "{{ zfs_pool.value.datasets | default({}) | dict2items }}"
+  loop_control:
+    loop_var: zfs_dataset
+    label: "{{ zfs_pool.key }}/{{ zfs_dataset.key }}"
+  when:
+    - zfs_dataset.value.nfs_export | default(None) is not none
+    - zfs_dataset.value.nfs_export | default('') | length > 0
+    - not (ansible_check_mode and zfs_dataset.key in zfs_pools_ds_pending)
+  tags:
+    - zfs_pools
+
+- name: "Register datasets as Proxmox zfspool storage in pool {{ zfs_pool.key }}"
+  ansible.builtin.include_tasks: dataset_pvesm_register.yml
+  loop: "{{ zfs_pool.value.datasets | default({}) | dict2items }}"
+  loop_control:
+    loop_var: zfs_dataset
+    label: "{{ zfs_pool.key }}/{{ zfs_dataset.key }}"
+  when:
+    - zfs_dataset.value.pvesm_id | default(None) is not none
+    - zfs_dataset.value.pvesm_id | default('') | length > 0
+    - not (ansible_check_mode and zfs_dataset.key in zfs_pools_ds_pending)
+  tags:
+    - zfs_pools

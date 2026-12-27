@@ -1,0 +1,47 @@
+---
+- name: Verify the mount hotplug-vs-restart decision
+  hosts: localhost
+  become: false
+  gather_facts: false
+
+  vars:
+    llm_model_store_seed_missing:
+      - hostname: hotplugged
+        vmid: 302
+      - hostname: pending
+        vmid: 303
+
+    llm_model_store_seed_next_mp_idx:
+      hotplugged: 1
+      pending: 2
+
+    llm_model_store_seed_pending_after_attach:
+      results:
+        - item:
+            hostname: hotplugged
+            vmid: 302
+          stdout: >-
+            [{"key": "rootfs", "value": "local-zfs:subvol-302-disk-0,size=8G"},
+             {"key": "mp1", "value": "fast:vm-302-disk-1,mp=/var/lib/llm,size=120G"}]
+        - item:
+            hostname: pending
+            vmid: 303
+          stdout: >-
+            [{"key": "rootfs", "value": "local-zfs:subvol-303-disk-0,size=8G"},
+             {"key": "mp2", "pending": "fast:vm-303-disk-1,mp=/var/lib/llm,size=120G"}]
+
+  tasks:
+    - name: Run the hotplug-vs-pending decision
+      ansible.builtin.include_tasks: ../../roles/llm_model_store_seed/tasks/check_mount_hotplug.yml
+
+    - name: Assert the hotplugged target needs no restart and the pending one does
+      ansible.builtin.assert:
+        that:
+          - (llm_model_store_seed_hotplugged | map(attribute='hostname') | list) == ['hotplugged']
+          - (llm_model_store_seed_still_pending | map(attribute='hostname') | list) == ['pending']
+        fail_msg: >-
+          Expected hotplugged (mp1 applied, no `pending`) to need no
+          restart and pending (mp2 only `pending`) to still need
+          one. Got hotplugged={{ llm_model_store_seed_hotplugged | map(attribute='hostname') | list }}
+          still_pending={{ llm_model_store_seed_still_pending | map(attribute='hostname') | list }}.
+        quiet: true

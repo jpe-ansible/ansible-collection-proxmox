@@ -1,0 +1,35 @@
+---
+- name: Configure scheduled shutdown
+  tags: [node_auto_poweroff]
+  block:
+    - name: Require a shutdown schedule and a nonnegative delay
+      ansible.builtin.assert:
+        that:
+          - node_auto_poweroff_on_calendar | default('', true) | trim | length > 0
+          - node_auto_poweroff_randomized_delay_sec | int >= 0
+      when: node_auto_poweroff_enabled | bool
+
+    - name: Render the shutdown service and timer
+      ansible.builtin.template:
+        src: "node-auto-poweroff.{{ item }}.j2"
+        dest: "/etc/systemd/system/node-auto-poweroff.{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [service, timer]
+      when: node_auto_poweroff_enabled | bool
+      notify: Reload systemd for local shutdown
+
+    - name: Reload systemd before enabling the timer
+      ansible.builtin.meta: flush_handlers
+
+    - name: Start the timer or retire a previous schedule
+      ansible.builtin.systemd_service:
+        name: node-auto-poweroff.timer
+        enabled: "{{ node_auto_poweroff_enabled | bool }}"
+        state: "{{ 'started' if node_auto_poweroff_enabled | bool else 'stopped' }}"
+      register: node_auto_poweroff_timer
+      failed_when: >-
+        node_auto_poweroff_timer is failed and
+        (node_auto_poweroff_enabled | bool or 'Could not find the requested service' not in node_auto_poweroff_timer.msg | default(''))
+      when: ansible_virtualization_type | default('') != 'docker'

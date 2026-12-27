@@ -13,6 +13,12 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [pve_host_network](roles/pve_host_network/README.md) | Checks management routing, stages a pinned bridge uplink and manages routed interfaces |
 | [pve_network_maintenance](roles/pve_network_maintenance/README.md) | Coordinates fencing and backup pauses during network maintenance |
 | [pve_cluster](roles/pve_cluster/README.md) | Creates or joins declared cluster members and verifies primary quorum and votes |
+| [pve_full_system_stress](roles/pve_full_system_stress/README.md) | Run bounded stress stages with hardware and workload guards |
+| [fan_control](roles/fan_control/README.md) | Configure CoolerControl profiles and boot activation |
+| [node_watchdog](roles/node_watchdog/README.md) | Configure watchdog providers and verify armed liveness checks |
+| [idrac_power](roles/idrac_power/README.md) | Query chassis state and request guarded IPMI power changes |
+| [node_scheduled_wake](roles/node_scheduled_wake/README.md) | Schedule IPMI wake timers for explicit targets |
+| [node_auto_poweroff](roles/node_auto_poweroff/README.md) | Schedule graceful shutdown with a local systemd timer |
 | [protected_pct_set](roles/protected_pct_set/README.md) | Runs one `pct set` and keeps the protection of the container |
 | [container_start](roles/container_start/README.md) | Start approved LXC services on their live nodes |
 | [guest_power](roles/guest_power/README.md) | Control power for one guest or a selected node |
@@ -21,6 +27,10 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [pve_guest_evacuation_restore](roles/pve_guest_evacuation_restore/README.md) | Restore one verified guest archive to explicit storage |
 | [pve_guest_evacuation_lxc_managed_volumes](roles/pve_guest_evacuation_lxc_managed_volumes/README.md) | Transfer and verify stopped LXC managed volumes |
 | [upgrade](roles/upgrade/README.md) | Upgrades one node: gates, snapshot, packages, restart, after checks |
+| [zfs_pools](roles/zfs_pools/README.md) | Reconciles ZFS datasets, exports and storage registrations |
+| [pve_notifications](roles/pve_notifications/README.md) | Manages one ntfy webhook and adds missing matchers |
+| [pve_config_backup](roles/pve_config_backup/README.md) | Archives the cluster configuration and retains recent copies |
+| [hba_storcli](roles/hba_storcli/README.md) | Checks controller drive states for passthrough |
 
 ## Install
 
@@ -33,7 +43,7 @@ collections:
     version: v0.1.0
 ```
 
-Install `community.general` and `community.proxmox` from [requirements.yml](requirements.yml).
+It needs `community.general`, `community.hashi_vault` and `community.proxmox`, see [requirements.yml](requirements.yml).
 
 Or build and install from a local checkout:
 
@@ -64,6 +74,7 @@ To run only the gates or only the after checks, include the role with `tasks_fro
 ```shell
 ansible-galaxy collection install -r requirements.yml
 ANSIBLE_ROLES_PATH=roles ansible-playbook -i localhost, tests/site.yml
+python3 -m unittest discover -s tests -p 'test_zfs*.py'
 ```
 
 ## Tested with

@@ -1,0 +1,92 @@
+---
+- name: Require safe backup paths and positive retention
+  ansible.builtin.assert:
+    that:
+      - pve_config_backup_source_dir is match('^/[^/]+')
+      - pve_config_backup_archive_dir is match('^/[^/]+')
+      - "'//' not in pve_config_backup_source_dir and '//' not in pve_config_backup_archive_dir"
+      - pve_config_backup_source_dir.split('/') | intersect(['.', '..']) | length == 0
+      - pve_config_backup_archive_dir.split('/') | intersect(['.', '..']) | length == 0
+      - "not (pve_config_backup_archive_dir.rstrip('/') ~ '/').startswith(pve_config_backup_source_dir.rstrip('/') ~ '/')"
+      - pve_config_backup_retain_count | string is match('^[1-9][0-9]*$')
+    fail_msg: Use absolute non-root paths, a destination outside the source tree and a positive retention count.
+  when: pve_config_backup_enabled
+  tags:
+    - pve_config_backup
+
+- name: Ensure the archive directory exists
+  ansible.builtin.file:
+    path: "{{ pve_config_backup_archive_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  when:
+    - pve_config_backup_enabled
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - pve_config_backup
+
+- name: Deploy the config-backup script
+  ansible.builtin.template:
+    src: pve_config_backup.sh.j2
+    dest: /usr/local/bin/pve-config-backup.sh
+    owner: root
+    group: root
+    mode: "0700"
+  no_log: "{{ pve_config_backup_healthcheck_url | length > 0 }}"
+  when: pve_config_backup_enabled
+  tags:
+    - pve_config_backup
+
+- name: Render the config-backup service unit
+  ansible.builtin.template:
+    src: pve_config_backup.service.j2
+    dest: /etc/systemd/system/pve-config-backup.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: pve_config_backup_enabled
+  notify: Reload systemd for configuration backups
+  tags:
+    - pve_config_backup
+
+- name: Render the config-backup timer unit
+  ansible.builtin.template:
+    src: pve_config_backup.timer.j2
+    dest: /etc/systemd/system/pve-config-backup.timer
+    owner: root
+    group: root
+    mode: "0644"
+  when: pve_config_backup_enabled
+  notify: Reload systemd for configuration backups
+  tags:
+    - pve_config_backup
+
+# Apply any pending daemon-reload now so the timer below enables against the
+# freshly written unit (handlers otherwise run only at end of play).
+- name: Reload systemd before enabling the timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start the config-backup timer
+  ansible.builtin.systemd_service:
+    name: pve-config-backup.timer
+    enabled: true
+    state: started
+  when:
+    - pve_config_backup_enabled
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - pve_config_backup
+
+- name: Disable the config-backup timer when backups are not wanted
+  ansible.builtin.systemd_service:
+    name: pve-config-backup.timer
+    enabled: false
+    state: stopped
+  when:
+    - not pve_config_backup_enabled
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  failed_when: false
+  tags:
+    - pve_config_backup

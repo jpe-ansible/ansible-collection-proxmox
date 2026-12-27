@@ -1,0 +1,5 @@
+---
+- name: Restart changed llm model-store containers
+  ansible.builtin.include_tasks: restart_changed_containers.yml
+  listen: Restart changed llm model-store containers
+  when: llm_model_store_seed_changed | default([]) | length > 0

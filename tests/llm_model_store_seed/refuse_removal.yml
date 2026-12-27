@@ -1,0 +1,16 @@
+---
+- name: Guard the store against incomplete model lists
+  block:
+    - name: Apply the rejected model list
+      ansible.builtin.include_tasks: ../../roles/llm_model_store_seed/tasks/remove_undeclared_models.yml
+      vars:
+        llm_model_store_seed_models_by_hostname:
+          listed: "{{ rejected_names }}"
+
+    - name: Fail on an accepted model list
+      ansible.builtin.fail:
+        msg: The removal accepted an invalid declaration
+  rescue:
+    - name: Verify the model selection stopped cleanup
+      ansible.builtin.assert:
+        that: "'Nothing was removed' in ansible_failed_result.msg"

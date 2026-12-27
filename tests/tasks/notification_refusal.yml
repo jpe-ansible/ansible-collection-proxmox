@@ -1,0 +1,20 @@
+---
+- name: Reject incomplete notification targeting
+  block:
+    - name: Try to configure notifications
+      ansible.builtin.include_role:
+        name: pve_notifications
+      vars:
+        pve_notifications_config_host: "{{ test_case.writer | default(inventory_hostname) }}"
+        pve_notifications_ntfy_url: "{{ test_case.url | default('https://example.invalid/topic') }}"
+        pve_notifications_ntfy_target: "{{ test_case.target | default('ntfy-proxmox') }}"
+
+    - name: Fail if the role accepted incomplete targeting
+      ansible.builtin.fail:
+        msg: The role accepted an incomplete target.
+  rescue:
+    - name: Require the intended refusal
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.name == test_case.refusal
+          - not ansible_failed_result.evaluated_to

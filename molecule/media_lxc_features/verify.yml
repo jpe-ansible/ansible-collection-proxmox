@@ -1,0 +1,35 @@
+---
+- name: Verify
+  hosts: all
+  become: false
+  gather_facts: true
+
+  vars_files:
+    - ../../tests/media_lxc_features/policy.yml
+  tasks:
+    - name: Verify the policy and Docker skip guard
+      ansible.builtin.include_tasks: ../../tests/media_lxc_features/verify_policy.yml
+
+    - name: Probe for the pct CLI (must be absent in the molecule container)
+      ansible.builtin.command:
+        cmd: which pct
+      register: media_lxc_features_pct_probe
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the role skipped pct under Docker (no pct present)
+      ansible.builtin.assert:
+        that:
+          - media_lxc_features_pct_probe.rc != 0
+        fail_msg: "Unexpected pct present — Docker skip guard may be broken"
+
+    - name: Probe for the data root (must be absent in the molecule container)
+      ansible.builtin.stat:
+        path: /srv/shared
+      register: media_lxc_features_data_root_probe
+
+    - name: Assert the data-root prep skipped under Docker (no /srv/shared created)
+      ansible.builtin.assert:
+        that:
+          - not media_lxc_features_data_root_probe.stat.exists
+        fail_msg: "Data-root prep must never invent /srv/shared on a host without the dataset"

@@ -1,0 +1,341 @@
+---
+# The role's native commands are replaced with fixture-backed stubs. This
+# contract runs locally and never reaches a Proxmox node.
+# Run the normal contract:
+#   ansible-playbook tests/lxc_storage_mount_sizes/verify_reconcile.yml -i localhost, -c local
+# Run the check-mode contract:
+#   ansible-playbook --check tests/lxc_storage_mount_sizes/verify_reconcile.yml -i localhost, -c local -e lxc_storage_mount_sizes_contract_mode=check
+- name: Verify grow-only LXC storage mount reconciliation
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  environment:
+    PATH: "{{ lxc_storage_mount_sizes_stub_dir | default('/usr/bin') }}:{{ ansible_env.PATH | default('/usr/bin:/bin') }}"
+  vars:
+    lxc_storage_mount_sizes_stub_dir: "{{ test_fixture.path }}"
+    lxc_storage_mount_sizes_contract_mode: normal
+    proxmox_node_name: fixture-node
+    lxc_storage_mount_sizes_margin_bytes: 10737418240
+    containers_from_tofu:
+      grow:
+        ansible_pct_vmid: 101
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/grow, size: 2G, volume: bulk}
+      equal:
+        ansible_pct_vmid: 102
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/equal, size: 1G, volume: bulk}
+      smaller:
+        ansible_pct_vmid: 103
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/smaller, size: 512M, volume: bulk}
+      path-mismatch:
+        ansible_pct_vmid: 104
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/expected, size: 2G, volume: bulk}
+      insufficient:
+        ansible_pct_vmid: 105
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/insufficient, size: 2G, volume: tight}
+      bind-only:
+        ansible_pct_vmid: 106
+        storage_mount_points: []
+      volume-mismatch:
+        ansible_pct_vmid: 107
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/volume, size: 2G, volume: bulk}
+      locked:
+        ansible_pct_vmid: 108
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/locked, size: 2G, volume: bulk}
+      migrating:
+        ansible_pct_vmid: 109
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/migrating, size: 2G, volume: bulk}
+      absent:
+        ansible_pct_vmid: 120
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: offline}
+      duplicate:
+        ansible_pct_vmid: 121
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: offline}
+      unknown:
+        ansible_pct_vmid: 122
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: offline}
+      locked-placement:
+        ansible_pct_vmid: 123
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: offline}
+      unreadable:
+        ansible_pct_vmid: 124
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: offline}
+      no-digest:
+        ansible_pct_vmid: 125
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: offline}
+      no-size:
+        ansible_pct_vmid: 126
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: offline}
+      bad-declaration:
+        ansible_pct_vmid: 127
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: /bind}
+      offline:
+        ansible_pct_vmid: 128
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: offline}
+      exact-margin:
+        ansible_pct_vmid: 129
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: exact}
+      remote:
+        ansible_pct_vmid: 130
+        storage_mount_points:
+          - {mp_index: 0, path: /srv/data, size: 1G, volume: offline}
+    lxc_storage_mount_sizes_fixture_placement:
+      - {type: lxc, vmid: 101, node: fixture-node, status: running}
+      - {type: lxc, vmid: 102, node: fixture-node, status: running}
+      - {type: lxc, vmid: 103, node: fixture-node, status: running}
+      - {type: lxc, vmid: 104, node: fixture-node, status: running}
+      - {type: lxc, vmid: 105, node: fixture-node, status: running}
+      - {type: lxc, vmid: 106, node: fixture-node, status: running}
+      - {type: lxc, vmid: 107, node: fixture-node, status: running}
+      - {type: lxc, vmid: 108, node: fixture-node, status: running}
+      - {type: lxc, vmid: 109, node: fixture-node, status: migrating}
+      - {type: lxc, vmid: 121, node: fixture-node, status: running}
+      - {type: lxc, vmid: 121, node: fixture-node, status: running}
+      - {type: lxc, vmid: 122, node: fixture-node, status: unknown}
+      - {type: lxc, vmid: 123, node: fixture-node, status: running, lock: backup}
+      - {type: lxc, vmid: 124, node: fixture-node, status: running}
+      - {type: lxc, vmid: 125, node: fixture-node, status: running}
+      - {type: lxc, vmid: 126, node: fixture-node, status: running}
+      - {type: lxc, vmid: 127, node: fixture-node, status: running}
+      - {type: lxc, vmid: 128, node: fixture-node, status: running}
+      - {type: lxc, vmid: 129, node: fixture-node, status: running}
+      - {type: lxc, vmid: 130, node: other, status: running}
+
+  tasks:
+    - name: Create the fixture command directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_fixture
+      check_mode: false
+
+    - name: Install cluster placement fixture
+      ansible.builtin.copy:
+        content: "{{ lxc_storage_mount_sizes_fixture_placement | to_json }}"
+        dest: "{{ lxc_storage_mount_sizes_stub_dir }}/placement.json"
+        mode: "0644"
+      check_mode: false
+
+    - name: Reset command logs
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ lxc_storage_mount_sizes_stub_dir }}/{{ item }}"
+        mode: "0644"
+      check_mode: false
+      loop:
+        - pct.log
+        - resize.log
+        - pvesh.log
+
+    - name: Install pvesh fixture command
+      ansible.builtin.copy:
+        content: |
+          #!/bin/sh
+          printf '%s\n' "$*" >> {{ lxc_storage_mount_sizes_stub_dir }}/pvesh.log
+          if [ "$1" = get ] && [ "$2" = /cluster/resources ]; then
+            cat {{ lxc_storage_mount_sizes_stub_dir }}/placement.json
+            exit 0
+          fi
+          case "$2" in
+            /nodes/fixture-node/lxc/125/config) echo '{}' ;;
+            /nodes/fixture-node/lxc/126/config) echo '{"digest":"test","mp0":"offline:volume,mp=/srv/data"}' ;;
+            /nodes/fixture-node/lxc/12[789]/config) echo '{"digest":"test"}' ;;
+            /nodes/fixture-node/storage/offline/status) echo '{"active":0,"avail":20000000000}' ;;
+            /nodes/fixture-node/storage/exact/status) echo '{"active":1,"avail":11811160064}' ;;
+            /nodes/fixture-node/storage/bulk/status)
+              printf '%s\n' '{"active":1,"avail":106300440576}'
+              ;;
+            /nodes/fixture-node/storage/tight/status)
+              printf '%s\n' '{"active":1,"avail":10737418240}'
+              ;;
+            /nodes/fixture-node/lxc/101/config)
+              printf '%s\n' '{"digest":"fixture-digest","mp0":"bulk:subvol-101-disk-0,mp=/srv/grow,size=1G"}'
+              ;;
+            /nodes/fixture-node/lxc/102/config)
+              printf '%s\n' '{"digest":"fixture-digest","mp0":"bulk:subvol-102-disk-0,mp=/srv/equal,size=1G"}'
+              ;;
+            /nodes/fixture-node/lxc/103/config)
+              printf '%s\n' '{"digest":"fixture-digest","mp0":"bulk:subvol-103-disk-0,mp=/srv/smaller,size=1G"}'
+              ;;
+            /nodes/fixture-node/lxc/104/config)
+              printf '%s\n' '{"digest":"fixture-digest","mp0":"bulk:subvol-104-disk-0,mp=/srv/other,size=1G"}'
+              ;;
+            /nodes/fixture-node/lxc/105/config)
+              printf '%s\n' '{"digest":"fixture-digest","mp0":"tight:subvol-105-disk-0,mp=/srv/insufficient,size=1G"}'
+              ;;
+            /nodes/fixture-node/lxc/107/config)
+              printf '%s\n' '{"digest":"fixture-digest","mp0":"fast:subvol-107-disk-0,mp=/srv/volume,size=1G"}'
+              ;;
+            /nodes/fixture-node/lxc/108/config)
+              printf '%s\n' '{"digest":"fixture-digest","lock":"snapshot","mp0":"bulk:subvol-108-disk-0,mp=/srv/locked,size=1G"}'
+              ;;
+            *) exit 1 ;;
+          esac
+        dest: "{{ lxc_storage_mount_sizes_stub_dir }}/pvesh"
+        mode: "0755"
+      check_mode: false
+
+    - name: Install pct fixture command
+      ansible.builtin.copy:
+        content: |
+          #!/bin/sh
+          printf '%s\n' "$*" >> {{ lxc_storage_mount_sizes_stub_dir }}/pct.log
+          if [ "$1" = resize ]; then
+            printf '%s\n' "$*" >> {{ lxc_storage_mount_sizes_stub_dir }}/resize.log
+            [ -f {{ lxc_storage_mount_sizes_stub_dir }}/fail ] && exit 2
+            exit 0
+          fi
+          exit 1
+        dest: "{{ lxc_storage_mount_sizes_stub_dir }}/pct"
+        mode: "0755"
+      check_mode: false
+
+    - name: Run the role against local command fixtures
+      ansible.builtin.include_role:
+        name: lxc_storage_mount_sizes
+      vars:
+        lxc_storage_mount_sizes_guest_keys: "{{ containers_from_tofu.keys() | reject('equalto', 'bind-only') | list }}"
+      when: lxc_storage_mount_sizes_contract_mode == 'normal'
+
+    - name: Require the specific placement, configuration and capacity refusals
+      ansible.builtin.assert:
+        that:
+          - decision.status == 'refused'
+          - item.reason in decision.reason
+      vars:
+        decision: "{{ lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', item.key) | first }}"
+      loop:
+        - {key: absent, reason: "no matching"}
+        - {key: duplicate, reason: "multiple matching"}
+        - {key: unknown, reason: "neither running"}
+        - {key: locked-placement, reason: "locked or migrating"}
+        - {key: unreadable, reason: "could not be read"}
+        - {key: no-digest, reason: "digest is missing"}
+        - {key: no-size, reason: "size is missing"}
+        - {key: bad-declaration, reason: "not a size-backed"}
+        - {key: offline, reason: "availability is missing"}
+        - {key: exact-margin, reason: "insufficient headroom"}
+        - {key: remote, reason: "another node"}
+      when: lxc_storage_mount_sizes_contract_mode == 'normal'
+
+    - name: Read fixture command logs
+      ansible.builtin.slurp:
+        src: "{{ lxc_storage_mount_sizes_stub_dir }}/{{ item }}"
+      loop:
+        - pct.log
+        - resize.log
+        - pvesh.log
+      register: lxc_storage_mount_sizes_logs
+      when: lxc_storage_mount_sizes_contract_mode == 'normal'
+
+    - name: Decode fixture command logs
+      ansible.builtin.set_fact:
+        lxc_storage_mount_sizes_pct_commands: "{{ lxc_storage_mount_sizes_logs.results[0].content | b64decode }}"
+        lxc_storage_mount_sizes_resize_commands: "{{ lxc_storage_mount_sizes_logs.results[1].content | b64decode }}"
+        lxc_storage_mount_sizes_pvesh_commands: "{{ lxc_storage_mount_sizes_logs.results[2].content | b64decode }}"
+      when: lxc_storage_mount_sizes_contract_mode == 'normal'
+
+    - name: Check normal growth and readback
+      ansible.builtin.include_tasks: assert_growth.yml
+      when: lxc_storage_mount_sizes_contract_mode == 'normal'
+
+    - name: Validate growth in check mode without applying it
+      ansible.builtin.include_role:
+        name: lxc_storage_mount_sizes
+      vars:
+        lxc_storage_mount_sizes_guest_keys:
+          - grow
+      when: lxc_storage_mount_sizes_contract_mode == 'check'
+
+    - name: Read check-mode command logs
+      ansible.builtin.slurp:
+        src: "{{ lxc_storage_mount_sizes_stub_dir }}/{{ item }}"
+      loop:
+        - pct.log
+        - resize.log
+        - pvesh.log
+      register: lxc_storage_mount_sizes_check_logs
+      when: lxc_storage_mount_sizes_contract_mode == 'check'
+
+    - name: Decode check-mode command logs
+      ansible.builtin.set_fact:
+        lxc_storage_mount_sizes_check_pct_commands: "{{ lxc_storage_mount_sizes_check_logs.results[0].content | b64decode }}"
+        lxc_storage_mount_sizes_check_resize_commands: "{{ lxc_storage_mount_sizes_check_logs.results[1].content | b64decode }}"
+        lxc_storage_mount_sizes_check_pvesh_commands: "{{ lxc_storage_mount_sizes_check_logs.results[2].content | b64decode }}"
+      when: lxc_storage_mount_sizes_contract_mode == 'check'
+
+    - name: Assert read-only preflight and check-mode resize behavior
+      ansible.builtin.assert:
+        that:
+          - "(lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'grow') | map(attribute='status') | first) == 'refused'"
+          - >-
+            'check mode active' in (lxc_storage_mount_sizes_outcomes | selectattr('guest_key', 'equalto', 'grow')
+            | map(attribute='reason') | first)
+          - "lxc_storage_mount_sizes_check_pct_commands | length == 0"
+          - "'storage/bulk/status' in lxc_storage_mount_sizes_check_pvesh_commands"
+          - "lxc_storage_mount_sizes_check_resize_commands | length == 0"
+        fail_msg: |
+          Check mode did not perform a read-only preflight and withhold the resize.
+          Outcomes: {{ lxc_storage_mount_sizes_outcomes }}
+          Resize commands: {{ lxc_storage_mount_sizes_check_resize_commands }}
+        success_msg: "PASS: check mode inspected growth eligibility and withheld pct resize"
+        quiet: false
+      when: lxc_storage_mount_sizes_contract_mode == 'check'
+
+    - name: Test failed preflight and resize requests
+      when: lxc_storage_mount_sizes_contract_mode == 'normal'
+      block:
+        - name: Make native resize fail
+          ansible.builtin.copy:
+            content: refuse
+            dest: "{{ test_fixture.path }}/fail"
+            mode: "0600"
+
+        - name: Verify explicit selection, margin and resize refusals
+          ansible.builtin.include_tasks: refuse.yml
+          loop:
+            - {keys_to_check: [bind-only], reason: "absent from the"}
+            - {keys_to_check: [grow], margin: -1, reason: "non-negative"}
+            - {keys_to_check: [grow], reason: "refused the failed native resize"}
+          loop_control:
+            loop_var: test_case
+
+        - name: Make placement unreadable
+          ansible.builtin.file:
+            path: "{{ test_fixture.path }}/placement.json"
+            state: absent
+
+        - name: Try reconciliation without cluster placement
+          ansible.builtin.include_role:
+            name: lxc_storage_mount_sizes
+          vars:
+            lxc_storage_mount_sizes_guest_keys: [grow]
+
+        - name: Require a placement refusal
+          ansible.builtin.assert:
+            that:
+              - lxc_storage_mount_sizes_outcomes[0].status == 'refused'
+              - "'placement could not be read' in lxc_storage_mount_sizes_outcomes[0].reason"
+
+    - name: Remove the fixture command directory
+      ansible.builtin.file:
+        path: "{{ test_fixture.path }}"
+        state: absent
+      check_mode: false

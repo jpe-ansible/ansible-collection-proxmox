@@ -1,0 +1,15 @@
+---
+- name: "Read config and resolve bind-mount host source availability on {{ media_ct.key }}"
+  ansible.builtin.include_tasks: mount_preflight.yml
+
+- name: "Set and prune bind-mounts on {{ media_ct.key }}"
+  ansible.builtin.include_tasks: bind_mounts.yml
+
+- name: "Reconcile config-mount ownership and the keyctl feature on {{ media_ct.key }}"
+  ansible.builtin.include_tasks: ownership_and_keyctl.yml
+
+- name: "Reconcile the /dev/net/tun passthrough on {{ media_ct.key }}"
+  ansible.builtin.include_tasks: tun_passthrough.yml
+
+- name: "Reconcile the shared-data idmap on {{ media_ct.key }}"
+  ansible.builtin.include_tasks: idmap.yml

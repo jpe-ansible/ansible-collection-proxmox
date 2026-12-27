@@ -1,0 +1,112 @@
+---
+argument_specs:
+  main:
+    short_description: Reconcile scheduled backup jobs and container backup flags
+    description: Reconcile scheduled backup jobs and container backup flags.
+    options:
+      pve_backup_jobs_manage:
+        description: Manage the cluster job set from one writer.
+        type: bool
+        default: false
+      pve_backup_jobs_config_host:
+        description: Inventory name of the single configuration writer.
+        type: str
+        default: ""
+      pve_backup_jobs_jobs:
+        description: Desired jobs with id, schedule, storage and one selection scope.
+        type: list
+        elements: dict
+        default: []
+      pve_backup_jobs_tofu_guest_map:
+        description: Published guest records by key, derived from controller tofu_data.
+        type: dict
+      pve_backup_jobs_pbs_guest_vmid:
+        description: Backup guest ID resolved from the server name when omitted.
+        type: int
+      pve_backup_jobs_manage_mount_flags:
+        description: Enable local data mount flag updates.
+        type: bool
+        default: false
+      pve_backup_jobs_mount_flag_guests:
+        description: Inventory keys selected for data mount coverage.
+        type: list
+        elements: str
+      pve_backup_jobs_mount_flag_exclude_vmids:
+        description: Explicit list of guest IDs excluded from mount updates.
+        type: list
+        elements: int
+      pve_backup_jobs_local_vmids:
+        description: Container IDs on this node, derived from the local inventory.
+        type: list
+        elements: int
+      pve_backup_jobs_this_pve_node:
+        description: Local node name for mount flag selection.
+        type: str
+      pve_backup_jobs_default_mode:
+        description: Default backup mode.
+        type: str
+        default: snapshot
+      pve_backup_jobs_default_compress:
+        description: Default compression.
+        type: str
+        default: zstd
+      pve_backup_jobs_default_pbs_change_detection_mode:
+        description: Default change detection mode.
+        type: str
+        default: metadata
+      pve_backup_jobs_default_lockwait:
+        description: Maximum wait in minutes for normal jobs.
+        type: int
+        default: 1200
+      pve_backup_jobs_default_lockwait_stop:
+        description: Maximum wait in minutes for stop jobs.
+        type: int
+        default: 270
+      pve_backup_jobs_default_prune:
+        description: Retention options for the job. The default leaves pruning to the server.
+        type: str
+        default: keep-all=1
+      pve_backup_jobs_prune_unmanaged:
+        description: Remove undeclared vzdump jobs when managing a nonempty set.
+        type: bool
+        default: false
+      pve_backup_jobs_storage_id:
+        description: Storage ID every job must use.
+        type: str
+        default: ""
+      pve_backup_jobs_pbs_server:
+        description: Backup server name.
+        type: str
+        default: ""
+      pve_backup_jobs_pbs_node:
+        description: Node hosting the backup server.
+        type: str
+        default: ""
+      pve_backup_jobs_storage_nodes:
+        description: Nodes with storage access. Defaults to node names in the proxmox group.
+        type: list
+        elements: str
+      pve_backup_jobs_bao_addr:
+        description: Controller KV service URL.
+        type: str
+      pve_backup_jobs_bao_token:
+        description: Controller read token.
+        type: str
+      pve_backup_jobs_bao_kv_mount:
+        description: KV v2 mount.
+        type: str
+        default: secret
+      pve_backup_jobs_pbs_secret_path:
+        description: Caller-supplied path within the KV mount.
+        type: str
+        default: ""
+      containers_from_tofu:
+        description: Container records with node and ansible_pct_vmid.
+        type: dict
+        default: {}
+      proxmox_node_name:
+        description: Name used in the cluster for this inventory host.
+        type: str
+      tofu_data:
+        description: Published guest inventory supplied on localhost.
+        type: dict

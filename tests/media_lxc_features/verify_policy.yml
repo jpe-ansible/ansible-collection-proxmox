@@ -1,0 +1,117 @@
+---
+- name: Resolve the service mapping using the role
+  ansible.builtin.include_role:
+    name: media_lxc_features
+    public: true
+
+- name: Assert the feature map is keyed by service name, never a raw vmid
+  ansible.builtin.assert:
+    that:
+      - media_lxc_features_map.keys() | list | select('match', '^[0-9]+$') | list | length == 0
+      - >-
+        media_lxc_features_service_vmids_from_tofu.values() | map('string') | list
+        | select('in', media_lxc_features_map.keys() | list) | list | length == 0
+    fail_msg: "media_lxc_features_map must be keyed by service name, not vmid"
+
+- name: Assert data_idmap is set exactly when the service bind-mounts shared /data
+  ansible.builtin.assert:
+    that:
+      - >-
+        ('/data' in (item.value.mounts | default([]) | map(attribute='dst') | list))
+        == (item.value.data_idmap | default(false) | bool)
+    fail_msg: "{{ item.key }}: data_idmap must be true exactly when /data is mounted"
+  loop: "{{ media_lxc_features_map | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Assert every service persists its own config on an owned srv/config mount
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.value.mounts | default([]) | rejectattr('src', 'match', '^/(srv/shared|srv/images|srv/import)(/|$)')
+        | list | length >= 1
+      - >-
+        item.value.mounts | default([]) | rejectattr('src', 'match', '^/(srv/shared|srv/images|srv/import)(/|$)')
+        | rejectattr('owner_user', 'defined') | rejectattr('owner_uid', 'defined')
+        | list | length == 0
+      - >-
+        item.value.mounts | default([]) | rejectattr('src', 'match', '^/(srv/shared|srv/images|srv/import)(/|$)')
+        | rejectattr('src', 'match', '^/srv/config/') | list | length == 0
+    fail_msg: "{{ item.key }}: needs an owned /srv/config/<app> config mount"
+  loop: "{{ media_lxc_features_map | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Assert every shared /data mount uses the SAME dataset (hardlink contract)
+  ansible.builtin.assert:
+    that:
+      - >-
+        media_lxc_features_map | dict2items
+        | map(attribute='value.mounts') | map('default', []) | flatten
+        | selectattr('dst', 'eq', '/data') | map(attribute='src') | unique | list
+        == ['/srv/shared']
+    fail_msg: "all /data media mounts must share the single /srv/shared dataset"
+
+- name: Assert tun/keyctl land on exactly the services that need them
+  ansible.builtin.assert:
+    that:
+      - >-
+        media_lxc_features_map | dict2items | selectattr('value.tun', 'defined')
+        | selectattr('value.tun') | map(attribute='key') | sort | list == ['transfer', 'tunnel']
+      - >-
+        media_lxc_features_map | dict2items | selectattr('value.keyctl', 'defined')
+        | selectattr('value.keyctl') | map(attribute='key') | sort | list
+        == ['gallery', 'interface', 'transfer', 'tunnel']
+    fail_msg: "tun/keyctl drifted from the services that require them"
+
+- name: Assert Gallery mounts its library, cache and read-only import staging
+  ansible.builtin.assert:
+    that:
+      - >-
+        media_lxc_features_map.gallery.mounts | map(attribute='src') | list
+        == ['/srv/config/gallery', '/srv/images/library', '/srv/images/cache', '/srv/import']
+      - >-
+        media_lxc_features_map.gallery.mounts | selectattr('ro', 'defined') | selectattr('ro')
+        | map(attribute='dst') | list == ['/import']
+      - not (media_lxc_features_map.gallery.data_idmap | bool)
+    fail_msg: "Gallery mounts drifted from its library, cache and staging datasets"
+
+- name: Assert the tun device numbers are the TUN/TAP allocation (10:200)
+  ansible.builtin.assert:
+    that:
+      - media_lxc_features_tun_major == 10
+      - media_lxc_features_tun_minor == 200
+    fail_msg: "/dev/net/tun device numbers are not the expected 10:200"
+
+- name: Assert the shared data-root contract (group GID + skeleton)
+  ansible.builtin.assert:
+    that:
+      - media_lxc_features_data_root == '/srv/shared'
+      - media_lxc_features_data_group == 'readers'
+      - media_lxc_features_data_gid | int == 2400
+      - media_lxc_features_data_dir_mode == '2775'
+      - "'incoming/video' in media_lxc_features_data_directories"
+      - "'incoming/audio' in media_lxc_features_data_directories"
+      - "'library/video' in media_lxc_features_data_directories"
+      - "'library/audio' in media_lxc_features_data_directories"
+      - "'library/.recycle' in media_lxc_features_data_directories"
+    fail_msg: "shared media data-root contract regressed"
+
+- name: Check each service resolves to the intended ID with its full feature set
+  ansible.builtin.assert:
+    that:
+      - media_lxc_features_resolved[item.value | string] == media_lxc_features_map[item.key]
+      - media_lxc_features_resolved | length == media_lxc_features_service_vmids_from_tofu | length
+      - "'absent' not in media_lxc_features_selected | map(attribute='key')"
+      - media_lxc_features_changed == []
+      - media_lxc_features_pct_list is skipped
+  loop: "{{ media_lxc_features_service_vmids_from_tofu | dict2items }}"
+
+- name: Check the shared group maps directly inside the shifted ID range
+  ansible.builtin.assert:
+    that:
+      - >-
+        media_lxc_features_data_idmap_lines ==
+        ['lxc.idmap: u 0 100000 65536', 'lxc.idmap: g 0 100000 2400',
+         'lxc.idmap: g 2400 2400 1', 'lxc.idmap: g 2401 102401 63135']
+      - "'lxc.cgroup2.devices.allow: c 10:200 rwm' in media_lxc_features_tun_lines"

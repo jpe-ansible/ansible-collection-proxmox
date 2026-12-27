@@ -1,0 +1,10 @@
+---
+argument_specs:
+  main:
+    short_description: Reconcile a datastore bind mount and container CPU weight
+    description: Reconcile a datastore bind mount and container CPU weight.
+    options:
+      pve_lxc_datastore_mount_containers:
+        description: Container IDs mapped to source, mountpoint, backup, cpuunits and optional require_source_mountpoint.
+        type: dict
+        default: {}

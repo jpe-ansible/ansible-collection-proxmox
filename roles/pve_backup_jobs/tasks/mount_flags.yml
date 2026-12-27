@@ -1,0 +1,34 @@
+---
+
+- name: Read the LXC config of every guest on this node
+  ansible.builtin.command: pct config {{ item }}
+  loop: "{{ pve_backup_jobs_local_vmids }}"
+  register: pve_backup_jobs_ct_configs
+  changed_when: false
+  check_mode: false
+
+- name: Resolve the unflagged-mount scope
+  ansible.builtin.include_tasks: mount_flags_scope.yml
+
+- name: Set backup=1 on each unflagged mount point
+  ansible.builtin.include_role:
+    name: protected_pct_set
+    apply:
+      tags:
+        - pve_backup_jobs
+  vars:
+    protected_pct_set_vmid: "{{ item.vmid }}"
+    protected_pct_set_option: "--{{ item.key }}"
+    protected_pct_set_value: "{{ item.value }},backup=1"
+  loop: "{{ pve_backup_jobs_unflagged_mounts | default([]) }}"
+  loop_control:
+    label: "{{ item.vmid }} {{ item.key }}"
+
+- name: Report the mounts whose flag is pending until their guest next stops
+  ansible.builtin.debug:
+    msg: >-
+      pve_backup_jobs: set backup=1 on
+      {{ pve_backup_jobs_unflagged_mounts | default([]) | length }} mount(s).
+      The flag is PENDING until each guest next stops; verify by listing the
+      CONTENTS of an archive taken after that, never by pct config.
+  when: (pve_backup_jobs_unflagged_mounts | default([])) | length > 0

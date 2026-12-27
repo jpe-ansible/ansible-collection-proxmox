@@ -1,0 +1,8 @@
+---
+- name: Require the CoolerControl write token
+  ansible.builtin.assert:
+    that:
+      - _fan_control_openbao_secret.secret.fan_control_write_token | default('', true) | trim | length > 0
+    fail_msg: The OpenBao fan-control write credential is missing.
+    quiet: true
+  no_log: true

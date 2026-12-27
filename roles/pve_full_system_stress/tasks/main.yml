@@ -1,0 +1,30 @@
+---
+- name: Check the requested operation and selected stages
+  ansible.builtin.import_tasks: request.yml
+  tags:
+    - never
+    - pve_full_system_stress
+
+- name: Start a full-system stress run
+  ansible.builtin.include_tasks:
+    file: start.yml
+    apply:
+      tags:
+        - never
+        - pve_full_system_stress
+  when: pve_full_system_stress_mode == 'start'
+  tags:
+    - never
+    - pve_full_system_stress
+
+- name: Report a full-system stress run
+  ansible.builtin.include_tasks:
+    file: status.yml
+    apply:
+      tags:
+        - never
+        - pve_full_system_stress
+  when: pve_full_system_stress_mode == 'status'
+  tags:
+    - never
+    - pve_full_system_stress

@@ -1,0 +1,52 @@
+---
+argument_specs:
+  main:
+    short_description: Configure CoolerControl profiles and boot activation
+    description: Install CoolerControl on Debian 13 and apply a caller-selected mode to detected fan channels.
+    options:
+      fan_control:
+        description: Explicitly enable installation and fan management.
+        type: bool
+        default: false
+      fan_control_api_url:
+        description: Base URL of the local CoolerControl API.
+        type: str
+      fan_control_coolercontrol_version:
+        description: Exact daemon package version.
+        type: str
+        default: "5.0.1"
+      fan_control_active_mode:
+        description: Mode to activate immediately and at boot, raised or benchmark-100.
+        type: str
+        default: raised
+      fan_control_bao_addr:
+        description: OpenBao endpoint.
+        type: str
+      fan_control_bao_token:
+        description: Read token.
+        type: str
+        no_log: true
+      fan_control_bao_kv_mount:
+        description: KV v2 mount name.
+        type: str
+        default: secret
+      fan_control_bao_path:
+        description: Caller-supplied KV v2 path for the fan_control_write_token field.
+        type: str
+      fan_control_board_curve:
+        description: Board temperature and duty pairs for raised mode.
+        type: list
+        elements: list
+      fan_control_gpu_curve:
+        description: GPU temperature and duty pairs for raised mode.
+        type: list
+        elements: list
+      fan_control_function_uid:
+        description: Identity function identifier for raised mode.
+        type: str
+      fan_control_board_profile_uid:
+        description: Board profile identifier for raised mode.
+        type: str
+      fan_control_gpu_profile_uid:
+        description: GPU profile identifier for raised mode.
+        type: str

@@ -1,0 +1,19 @@
+---
+argument_specs:
+  main:
+    short_description: Configure nesting features on selected local containers
+    description: Configure nesting features on selected local containers.
+    options:
+      lxc_features_service_vmids_from_tofu:
+        description: Service names mapped to container IDs on this node.
+        type: dict
+        default: {}
+      lxc_features_desired_tokens:
+        description: Exact set of feature tokens to compare.
+        type: list
+        elements: str
+        default: [nesting=1, keyctl=1, fuse=1]
+      lxc_features_desired_features:
+        description: Feature string passed to pct.
+        type: str
+        default: "{{ lxc_features_desired_tokens | join(',') }}"
