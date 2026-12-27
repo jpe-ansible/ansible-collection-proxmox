@@ -1,0 +1,34 @@
+---
+- name: Verify shutdown opt-in and schedule validation
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    ansible_virtualization_type: docker
+  tasks:
+    - name: Load the default shutdown policy without a system manager
+      ansible.builtin.include_role:
+        name: node_auto_poweroff
+        public: true
+
+    - name: Require an explicit opt-in and no timer start in Docker
+      ansible.builtin.assert:
+        that:
+          - not node_auto_poweroff_enabled
+          - node_auto_poweroff_timer is skipped
+
+    - name: Refuse unsafe shutdown schedules before rendering
+      ansible.builtin.include_tasks: tasks/hardware_refusal.yml
+      vars:
+        test_role: node_auto_poweroff
+        node_auto_poweroff_enabled: true
+        node_auto_poweroff_on_calendar: "{{ test_case.schedule | default('daily') }}"
+        node_auto_poweroff_randomized_delay_sec: "{{ test_case.delay | default(0) }}"
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+      loop:
+        - {name: blank calendar, schedule: " ", refusal: &schedule Require a shutdown schedule and a nonnegative delay}
+        - {name: negative delay, delay: -1, refusal: *schedule}

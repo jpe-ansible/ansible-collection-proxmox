@@ -1,0 +1,16 @@
+---
+- name: "Refuse {{ test_case.name }}"
+  block:
+    - name: Exercise the guard
+      ansible.builtin.include_role:
+        name: "{{ test_role }}"
+        tasks_from: "{{ test_entry | default('main') }}"
+
+    - name: Reject an accepted unsafe request
+      ansible.builtin.fail:
+        msg: "{{ test_case.name }} was accepted."
+  rescue:
+    - name: Verify the exact refusal
+      ansible.builtin.assert:
+        that: ansible_failed_task.name == test_case.refusal
+        fail_msg: "{{ test_case.name }} failed at {{ ansible_failed_task.name }}"

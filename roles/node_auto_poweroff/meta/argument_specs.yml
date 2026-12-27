@@ -1,0 +1,18 @@
+---
+argument_specs:
+  main:
+    short_description: Schedule graceful shutdown with a local systemd timer
+    description: Manage a nonpersistent shutdown timer on each selected node.
+    options:
+      node_auto_poweroff_enabled:
+        description: Install and start the timer, or stop and disable it when false.
+        type: bool
+        default: false
+      node_auto_poweroff_on_calendar:
+        description: Local systemd calendar expression for shutdown.
+        type: str
+        default: "*-*-* 22:00:00"
+      node_auto_poweroff_randomized_delay_sec:
+        description: Maximum fixed random delay in seconds.
+        type: int
+        default: 1800

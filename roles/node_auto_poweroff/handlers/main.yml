@@ -1,0 +1,5 @@
+---
+- name: Reload systemd for local shutdown
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: ansible_virtualization_type | default('') != 'docker'
