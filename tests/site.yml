@@ -37,3 +37,6 @@
 
 - name: Verify pve_guest_evacuation_lxc_managed_volumes contracts
   ansible.builtin.import_playbook: pve_guest_evacuation_lxc_managed_volumes.yml
+
+- name: Verify snapshot creation and refusals
+  ansible.builtin.import_playbook: pve_snapshot.yml

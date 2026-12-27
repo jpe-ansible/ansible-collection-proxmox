@@ -1,0 +1,4 @@
+---
+pve_snapshot_enabled: true
+pve_snapshot_dataset: rpool/ROOT/pve-1
+pve_snapshot_prefix: pre-upgrade

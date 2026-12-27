@@ -1,0 +1,67 @@
+---
+- name: Verify creation without pruning
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    pve_snapshot_dataset: tank/root
+  tasks:
+    - name: Create a directory for the ZFS stand-in
+      ansible.builtin.tempfile:
+        state: directory
+      register: snapshot_bin
+
+    - name: Exercise the snapshot role
+      environment:
+        PATH: "{{ snapshot_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Record every ZFS operation and refuse a missing dataset
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_bin: "{{ snapshot_bin }}"
+            test_commands:
+              zfs: |
+                echo "$*" >> "{{ snapshot_bin.path }}/calls"
+                case "$*" in
+                  "list -H -o name tank/root" | "snapshot tank/root@"*) exit 0 ;;
+                  *) exit 1 ;;
+                esac
+
+        - name: Skip disabled snapshots
+          ansible.builtin.include_role:
+            name: pve_snapshot
+          vars:
+            pve_snapshot_enabled: false
+
+        - name: Exercise invalid and missing datasets
+          ansible.builtin.include_tasks: tasks/snapshot_refusal.yml
+          loop:
+            - {dataset: "", action: ansible.builtin.assert}
+            - {dataset: tank/missing, action: ansible.builtin.command}
+            - {dataset: tank/root, prefix: "", action: ansible.builtin.assert}
+          loop_control:
+            loop_var: snapshot_case
+
+        - name: Check existence without writing
+          ansible.builtin.include_role:
+            name: pve_snapshot
+            apply:
+              check_mode: true
+
+        - name: Create a restore point
+          ansible.builtin.include_role:
+            name: pve_snapshot
+
+        - name: Require a timestamped snapshot and no other writes
+          ansible.builtin.assert:
+            that:
+              - pve_snapshot_name is match('^tank/root@pre-upgrade-[0-9]{8}T[0-9]{6}$')
+              - >-
+                lookup('ansible.builtin.file', snapshot_bin.path ~ '/calls').splitlines() ==
+                ['list -H -o name tank/missing', 'list -H -o name tank/root', 'list -H -o name tank/root', 'snapshot ' ~ pve_snapshot_name]
+      always:
+        - name: Remove the ZFS stand-in
+          ansible.builtin.file:
+            path: "{{ snapshot_bin.path }}"
+            state: absent

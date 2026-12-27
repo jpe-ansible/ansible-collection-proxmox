@@ -1,0 +1,17 @@
+---
+- name: Reject an invalid restore point
+  block:
+    - name: Try the supplied dataset and prefix
+      ansible.builtin.include_role:
+        name: pve_snapshot
+      vars:
+        pve_snapshot_dataset: "{{ snapshot_case.dataset }}"
+        pve_snapshot_prefix: "{{ snapshot_case.prefix | default('pre-upgrade') }}"
+
+    - name: Fail if the role accepted this restore point
+      ansible.builtin.fail:
+        msg: Unexpected acceptance
+  rescue:
+    - name: Require the expected guard
+      ansible.builtin.assert:
+        that: ansible_failed_task.action == snapshot_case.action

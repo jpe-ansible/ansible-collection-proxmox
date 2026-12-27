@@ -1,0 +1,34 @@
+---
+- name: Create a root dataset restore point
+  when: pve_snapshot_enabled | bool
+  tags: [pve_snapshot]
+  block:
+    - name: Require an explicit dataset and a single snapshot tag
+      ansible.builtin.assert:
+        that:
+          - pve_snapshot_dataset is match('^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$')
+          - pve_snapshot_prefix is match('^[a-zA-Z0-9_.:-]+$')
+        quiet: true
+
+    - name: Verify the root dataset exists
+      ansible.builtin.command:
+        argv: [zfs, list, -H, -o, name, "{{ pve_snapshot_dataset }}"]
+      register: pve_snapshot_dataset_check
+      changed_when: false
+      check_mode: false
+
+    - name: Build the snapshot name at run time
+      ansible.builtin.set_fact:
+        pve_snapshot_name: >-
+          {{ pve_snapshot_dataset }}@{{ pve_snapshot_prefix }}-{{ now(utc=true, fmt='%Y%m%dT%H%M%S') }}
+
+    - name: Snapshot the root dataset
+      ansible.builtin.command:
+        argv: [zfs, snapshot, "{{ pve_snapshot_name }}"]
+      register: pve_snapshot_result
+      changed_when: pve_snapshot_result.rc == 0
+
+    - name: Report the restore point
+      ansible.builtin.debug:
+        msg: "Created restore point {{ pve_snapshot_name }} (rescue boot rollback with zfs rollback {{ pve_snapshot_name }})"
+      when: not ansible_check_mode
