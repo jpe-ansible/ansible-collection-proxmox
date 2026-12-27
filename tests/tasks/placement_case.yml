@@ -1,0 +1,10 @@
+---
+- name: Parse recorded placement responses
+  ansible.builtin.include_role:
+    name: "{{ test_role }}"
+    tasks_from: parse_placement
+
+- name: Require the expected guest count
+  ansible.builtin.assert:
+    that: "lookup('ansible.builtin.vars', test_role ~ '_live') | length == test_placement.want"
+    fail_msg: "{{ test_placement.name }}"

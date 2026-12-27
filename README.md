@@ -11,6 +11,7 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [hardware_facts](roles/hardware_facts/README.md) | Reports the board, CPU, memory, PCI, drives and power supplies of a node |
 | [pve_disk_inventory](roles/pve_disk_inventory/README.md) | Reads physical drives and optionally publishes a combined inventory |
 | [protected_pct_set](roles/protected_pct_set/README.md) | Runs one `pct set` and keeps the protection of the container |
+| [container_start](roles/container_start/README.md) | Start approved LXC services on their live nodes |
 | [upgrade](roles/upgrade/README.md) | Upgrades one node: gates, snapshot, packages, restart, after checks |
 
 ## Install
