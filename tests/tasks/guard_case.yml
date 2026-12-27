@@ -1,0 +1,39 @@
+---
+# Exercise the role's own assertion in isolation so a missing guard cannot run a destructive command.
+- name: "Select the assertion for {{ test_case.guard }}"
+  ansible.builtin.set_fact:
+    test_guard: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/' ~ test_role_name ~ '/tasks/' ~ test_case.file ~ '.yml')
+         | from_yaml | selectattr('name', 'equalto', test_case.guard) | first }}
+    test_inputs: >-
+      {{ dict(test_case.inputs.keys() | map('regex_replace', '^', test_role_name ~ '_') | zip(test_case.inputs.values())) }}
+
+- name: Require an assertion task
+  ansible.builtin.assert:
+    that: "'ansible.builtin.assert' in test_guard"
+
+- name: Stage the assertion with recorded inputs
+  ansible.builtin.copy:
+    dest: "{{ test_dir.path }}/{{ test_index }}.yml"
+    mode: "0600"
+    content: "{{ [test_guard | combine({'vars': test_inputs, 'register': 'test_result'}, recursive=true)] | to_nice_yaml }}"
+
+- name: "Check {{ test_case.guard }}"
+  block:
+    - name: Evaluate the selected guard
+      ansible.builtin.include_tasks: "{{ test_dir.path }}/{{ test_index }}.yml"
+
+    - name: Require explicit acceptance
+      ansible.builtin.assert:
+        that:
+          - test_case.accept | default(false)
+          - test_result is not skipped
+  rescue:
+    - name: Require an actual refusal from the selected assertion
+      ansible.builtin.assert:
+        that:
+          - not test_case.accept | default(false)
+          - ansible_failed_task.name == test_case.guard
+          - >-
+            ansible_failed_result.assertion is defined or
+            ansible_failed_result.results | default([]) | selectattr('assertion', 'defined') | list | length > 0

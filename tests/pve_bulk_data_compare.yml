@@ -1,0 +1,129 @@
+---
+- name: Verify pve_bulk_data_compare safety checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    test_role_name: pve_bulk_data_compare
+    test_cases:
+      - file: preflight
+        guard: Require an explicitly named source, target and evidence host
+        inputs: {source_node: "", target_node: target, evidence_host: evidence}
+      - file: preflight
+        guard: Require the destruction-gate invocation
+        inputs: {source_node: wrong, target_node: target}
+      - file: preflight
+        guard: Require evidence-host-local evidence directory permissions
+        inputs: {evidence_stat: {stdout: "0 755"}}
+      - file: preflight
+        guard: Assert pve clients use the exact declared manifest export
+        inputs: {manifest_export: shared, manifest_mounts: {results: [{stdout: shared}, {stdout: other}]}}
+      - file: preflight
+        guard: Reject scrub resilver or expansion activity
+        inputs: {pool_status: {results: [{item: {name: source}, stdout: "scrub in progress"}]}}
+      - file: preflight
+        guard: Assert every reported pool vdev counter is zero
+        inputs: {pool_status: {results: [{item: {name: target}, stdout_lines: ["  disk ONLINE 0 0 1"]}]}}
+      - file: preflight
+        guard: Require an explicit media writer CT declaration
+        inputs: {media_writer_cts: null, no_media_writer_cts: false}
+      - file: preflight
+        guard: Require an explicit media writer CT declaration
+        inputs: {media_writer_cts: [], no_media_writer_cts: false}
+      - file: preflight
+        guard: Require an explicit media writer CT declaration
+        inputs: {media_writer_cts: [], no_media_writer_cts: true}
+        accept: true
+      - file: preflight
+        guard: Reject a running media writer CT
+        inputs: {ct_status: {results: [{item: 101, stdout: "status: running"}]}}
+      - file: preflight
+        guard: Assert the source completed a clean scrub
+        inputs: {pool_status: {results: [{stdout: "scrub repaired 0B, errors: data errors"}]}}
+      - file: preflight
+        guard: Require restorable readonly property sources
+        inputs: {readonly_before: {results: [{item: {name: source}, stdout: "off received"}]}}
+  tasks:
+    - name: Confirm the default role is inert
+      ansible.builtin.include_role:
+        name: pve_bulk_data_compare
+
+    - name: Exercise the role assertions with local fixtures
+      ansible.builtin.include_tasks: tasks/guest_guards.yml
+
+    - name: Create a local comparison directory
+      ansible.builtin.tempfile:
+        path: "{{ playbook_dir }}"
+        state: directory
+      register: test_bin
+
+    - name: Verify that differences preserve evidence and restore both properties
+      environment:
+        PATH: "{{ test_bin.path }}:{{ ansible_playbook_python | dirname }}:/usr/bin:/bin"
+      block:
+        - name: Record property changes and return the original values
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_commands:
+              zfs: |
+                case "$*" in
+                  "get "*source) echo 'off local' ;;
+                  "get "*target) echo 'off default' ;;
+                  *) echo "$*" >> "{{ test_bin.path }}/changes" ;;
+                esac
+
+        - name: Prepare two isolated trees
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}/{{ item }}"
+            state: directory
+            mode: "0700"
+          loop: [source, target]
+
+        - name: Add one source-only file
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/source/payload"
+            content: sample
+            mode: "0600"
+
+        - name: Compare unequal trees
+          block:
+            - name: Run comparison with local storage fixtures
+              ansible.builtin.include_role:
+                name: pve_bulk_data_compare
+                tasks_from: compare
+              vars:
+                pve_bulk_data_compare_source_node: localhost
+                pve_bulk_data_compare_target_node: localhost
+                pve_bulk_data_compare_evidence_host: localhost
+                pve_bulk_data_compare_source_path: "{{ test_bin.path }}/source"
+                pve_bulk_data_compare_target_path: "{{ test_bin.path }}/target"
+                pve_bulk_data_compare_source_dataset: pool/source
+                pve_bulk_data_compare_target_dataset: pool/target
+                pve_bulk_data_compare_source_manifest_dir: "{{ test_bin.path }}"
+                pve_bulk_data_compare_target_manifest_dir: "{{ test_bin.path }}"
+                pve_bulk_data_compare_evidence_manifest_dir: "{{ test_bin.path }}"
+                pve_bulk_data_compare_evidence_dir: "{{ test_bin.path }}"
+                pve_bulk_data_compare_run_id: comparison
+                pve_bulk_data_compare_readonly_before:
+                  results: [{stdout: "off local"}, {stdout: "off default"}]
+
+            - name: Reject acceptance of different trees
+              ansible.builtin.fail:
+                msg: Source-only data passed comparison.
+          rescue:
+            - name: Require a classified comparison failure and exact cleanup
+              ansible.builtin.assert:
+                that:
+                  - ansible_failed_task.name == 'Fail after classified differences are published'
+                  - pve_bulk_data_compare_result.rc == 1
+                  - (lookup('ansible.builtin.file', test_bin.path ~ '/comparison.comparison.source-only.jsonl') | from_json).path == 'payload'
+                  - >-
+                    lookup('ansible.builtin.file', test_bin.path ~ '/changes').splitlines() ==
+                    ['set readonly=on pool/source', 'set readonly=on pool/target',
+                     'inherit readonly pool/target', 'set readonly=off pool/source']
+      always:
+        - name: Remove local comparison fixtures
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent

@@ -1,0 +1,17 @@
+---
+platforms:
+  - name: fixture-guest-evacuation-test
+    # renovate: datasource=docker depName=mirror.gcr.io/geerlingguy/docker-debian12-ansible
+    image: "${MOLECULE_IMAGE:-mirror.gcr.io/geerlingguy/docker-debian12-ansible:latest@sha256:05173bf02b7089a89f76c12922250d06c9de88f73d267e2ff96fe01173491b53}"
+    pre_build_image: true
+    privileged: true
+    tmpfs:
+      - /run
+      - /tmp
+
+# This scenario exercises a standalone role rather than Molecule's implicit
+# role-under-test. Point Ansible at the repository role directory explicitly.
+provisioner:
+  config_options:
+    defaults:
+      roles_path: ${MOLECULE_SCENARIO_DIRECTORY}/../../roles

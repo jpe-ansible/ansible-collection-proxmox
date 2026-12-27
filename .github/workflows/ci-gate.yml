@@ -24,7 +24,7 @@ jobs:
       pull-requests: read
     uses: JacobPEvans/.github/.github/workflows/_ansible-ci.yml@v1
     with:
-      molecule: false
+      molecule_discover_scenarios: true
 
   collection-ci:
     permissions:
@@ -36,7 +36,10 @@ jobs:
       # Ansible is part of the runner image.
       repository_test_command: |
         ansible-galaxy collection install -r requirements.yml
-        ANSIBLE_ROLES_PATH=roles ansible-playbook -i localhost, tests/site.yml
+        export ANSIBLE_ROLES_PATH="$PWD/roles"
+        ansible-playbook -i localhost, tests/site.yml
+        python -m pip install --disable-pip-version-check -r requirements-ci.txt pytest
+        python -m pytest -q tests
 
   gate:
     needs: [ci, collection-ci]

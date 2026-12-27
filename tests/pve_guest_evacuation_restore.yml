@@ -1,0 +1,130 @@
+---
+- name: Verify pve_guest_evacuation_restore safety checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    test_role_name: pve_guest_evacuation_restore
+    test_request:
+      source_node: source
+      target_node: localhost
+      staging_host: localhost
+      evidence_dir: /records
+      archive_run_id: archive
+      run_id: restore
+      expected_vmid: 101
+      expected_guest_type: lxc
+      expected_config_digest: "{{ 'a' * 40 }}"
+      expected_archive_sha256: "{{ 'b' * 64 }}"
+      target_storage: destination
+      lxc_mountpoint_strategy: refuse
+      archive_evidence_path: /records/archive-101.json
+      result_evidence_path: /records/restore-restore-101.json
+    test_cases:
+      - file: preflight_contract
+        guard: Require an explicitly named source, target and staging host
+        inputs: {source_node: source, target_node: " ", staging_host: stage}
+      - file: preflight_contract
+        guard: Validate the exact restore-only invocation
+        inputs: {target_node: other}
+      - file: preflight_contract
+        guard: Validate the exact restore-only invocation
+        inputs: "{{ test_request | combine({'result_evidence_path': '/records/restore-../other.json'}) }}"
+      - file: preflight_contract
+        guard: Validate the exact restore-only invocation
+        inputs: "{{ test_request | combine({'run_id': 'archive'}) }}"
+      - file: preflight_contract
+        guard: Validate the exact restore-only invocation
+        inputs: "{{ test_request }}"
+        accept: true
+      - file: evidence_and_storage
+        guard: Require root-only staging evidence storage
+        inputs: {evidence_dir: /records, evidence_dir_stat: {stat: {isdir: true, pw_name: root, gr_name: root, mode: "0755"}}}
+      - file: evidence_and_storage
+        guard: Require the exact completed source-node archive evidence
+        inputs: {archive_evidence: {schema_version: 1, checkpoint: preflight_complete}}
+      - file: evidence_and_storage
+        guard: Require the exact completed source-node archive evidence
+        inputs:
+          archive_run_id: archive
+          expected_vmid: 101
+          expected_guest_type: lxc
+          source_node: source
+          archive_evidence:
+            schema_version: 1
+            checkpoint: archive_verified
+            run_id: archive
+            guest: {vmid: 101, type: lxc, source_node: other}
+      - file: evidence_and_storage
+        guard: Require exactly one independently configured staging storage record
+        inputs: {staging_storage_records: [{type: nfs, server: other}], archive_evidence: {staging: {server: selected}}}
+      - file: evidence_and_storage
+        guard: Require a distinct explicit target storage
+        inputs: {target_storage: stage, archive_evidence: {staging: {storage: stage}}}
+      - file: evidence_and_storage
+        guard: Require a distinct explicit target storage
+        inputs:
+          expected_guest_type: lxc
+          target_storage: destination
+          target_storage_records: [{content: images}]
+          archive_evidence: {staging: {storage: stage}}
+      - file: evidence_and_storage
+        guard: Require active target-node staging and target storage
+        inputs: {storage_status_raw: {results: [{item: destination, stdout: '{"active":0}'}]}}
+      - file: archive_verify
+        guard: Verify the selected archive file identity
+        inputs: {archive_path: /backup.zst, archive_stat: {stat: {isreg: true, size: 0}}}
+      - file: archive_verify
+        guard: Require the archive SHA-256 recorded in staging-host evidence
+        inputs: {archive_sha256_raw: {stdout: "other backup.zst"}, expected_archive_sha256: selected}
+      - file: archive_verify
+        guard: Require the archived configuration recorded in staging-host evidence
+        inputs: {archive_config_raw: {stdout: other}, archive: {extracted_config: original}}
+      - file: archive_verify
+        guard: Refuse a restore while the target node has ZFS snapshots
+        inputs: {snapshots: {stdout: "pool@backup"}}
+      - file: preflight_and_restore
+        guard: Refuse to replace any existing target guest VMID
+        inputs: {expected_vmid: 101, existing_qemu: {rc: 0}, existing_lxc: {rc: 1}}
+      - file: preflight_and_restore
+        guard: Refuse to replace any existing target guest VMID
+        inputs: {expected_vmid: 101, existing_qemu: {rc: 1}, existing_lxc: {rc: 0}}
+      - file: preflight_and_restore
+        guard: Require at least one backed volume in the selected archive
+        inputs: {expected_volume_keys: []}
+      - file: preflight_and_restore
+        guard: Refuse automatic restore of LXC archives with additional backed mounts
+        inputs: {expected_guest_type: lxc, lxc_mountpoint_volume_keys: [mp0], lxc_mountpoint_strategy: refuse}
+      - file: preflight_and_restore
+        guard: Refuse automatic restore of LXC archives with additional backed mounts
+        inputs: {expected_guest_type: lxc, lxc_mountpoint_volume_keys: [mp0], lxc_mountpoint_strategy: manifested_copy}
+        accept: true
+      - file: verify_and_record
+        guard: Verify the restored configuration and stopped target state
+        inputs: {target_config: {digest: restored}, target_status: {status: running}}
+      - file: verify_and_record
+        guard: Verify the restored configuration and stopped target state
+        inputs:
+          target_config: {digest: restored}
+          target_status: {status: stopped}
+          target_storage: destination
+          expected_volume_keys: [rootfs]
+          target_volume_items: [{key: rootfs, value: "other:volume"}]
+      - file: verify_and_record
+        guard: Require all restored target volumes to be present
+        inputs: {target_volume_stats: {results: [{item: {item: volume}, stat: {exists: false}}]}}
+      - file: write_evidence
+        guard: Refuse to overwrite restore evidence
+        inputs:
+          evidence_paths:
+            results:
+              - {item: result.json, stat: {exists: true}}
+              - {item: result.json.tmp, stat: {exists: true}}
+  tasks:
+    - name: Confirm the default role is inert
+      ansible.builtin.include_role:
+        name: pve_guest_evacuation_restore
+
+    - name: Exercise the role assertions with local fixtures
+      ansible.builtin.include_tasks: tasks/guest_guards.yml

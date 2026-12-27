@@ -1,0 +1,28 @@
+---
+argument_specs:
+  main:
+    short_description: Start approved LXC services on their live nodes
+    description: Check inventory and live placement before starting approved containers.
+    options:
+      tofu_data:
+        description: Published inventory with a containers mapping keyed by service name.
+        type: dict
+        required: true
+      container_start_services:
+        description: Unique names of approved services.
+        type: list
+        elements: str
+        default: []
+      container_start_nodes:
+        description: Inventory nodes queried for live placement.
+        type: list
+        elements: str
+        default: "{{ groups['proxmox'] | default([]) }}"
+      container_start_verify_retries:
+        description: Number of retries while waiting for running status.
+        type: int
+        default: 12
+      container_start_verify_delay_seconds:
+        description: Seconds between status checks.
+        type: int
+        default: 5

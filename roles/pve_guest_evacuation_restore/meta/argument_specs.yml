@@ -1,0 +1,63 @@
+---
+argument_specs:
+  main:
+    short_description: Restore one verified guest archive to explicit storage
+    description: Restore a verified archive onto an unused guest ID and record the stopped target.
+    options:
+      pve_guest_evacuation_restore_enabled:
+        description: Enable restoration of one verified archive.
+        type: bool
+        default: false
+      pve_guest_evacuation_restore_source_node:
+        description: Source inventory key required when enabled.
+        type: str
+      pve_guest_evacuation_restore_target_node:
+        description: Distinct destination inventory key required when enabled.
+        type: str
+      pve_guest_evacuation_restore_staging_host:
+        description: Inventory key of the host holding the evidence records.
+        type: str
+      pve_guest_evacuation_restore_evidence_dir:
+        description: Absolute directory for evidence on the staging host.
+        type: path
+        default: ""
+      pve_guest_evacuation_restore_run_id:
+        description: Unique identifier for this operation.
+        type: str
+        default: ""
+      pve_guest_evacuation_restore_archive_run_id:
+        description: Run identifier from the verified archive.
+        type: str
+        default: ""
+      pve_guest_evacuation_restore_expected_vmid:
+        description: Guest identifier recorded in the archive.
+        type: int
+      pve_guest_evacuation_restore_expected_config_digest:
+        description: Original source configuration digest.
+        type: str
+        default: ""
+      pve_guest_evacuation_restore_expected_archive_sha256:
+        description: SHA-256 of the verified compressed archive.
+        type: str
+        default: ""
+      pve_guest_evacuation_restore_target_storage:
+        description: Explicit destination storage identifier.
+        type: str
+        default: ""
+      pve_guest_evacuation_restore_archive_evidence_path:
+        description: Verified archive record derived from directory, archive run ID and VMID.
+        type: path
+      pve_guest_evacuation_restore_result_evidence_path:
+        description: New result record derived from directory, run ID and VMID.
+        type: path
+      pve_guest_evacuation_restore_expected_guest_type:
+        description: Guest type from the archive, qemu or lxc.
+        type: str
+        default: ""
+      pve_guest_evacuation_restore_target_pve_node:
+        description: Target API name derived from its proxmox_node_name or inventory key.
+        type: str
+      pve_guest_evacuation_restore_lxc_mountpoint_strategy:
+        description: Use manifested_copy to leave managed mountpoints pending a verified transfer.
+        type: str
+        default: refuse

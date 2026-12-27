@@ -40,3 +40,4 @@ build_ignore:
   - flake.nix
   - flake.lock
   - tests
+  - molecule
