@@ -1,0 +1,48 @@
+---
+- name: Find CPU and GPU temperature devices
+  ansible.builtin.set_fact:
+    fan_control_cpu_devices: >-
+      {{ _fan_control_devices.json.devices
+         | selectattr('d_type', 'equalto', 'CPU')
+         | selectattr('info.temps') | list }}
+    fan_control_gpu_devices: >-
+      {{ _fan_control_devices.json.devices
+         | selectattr('d_type', 'equalto', 'GPU')
+         | selectattr('info.temps') | list }}
+
+- name: Require CPU and NVIDIA GPU temperature sources
+  ansible.builtin.assert:
+    that:
+      - fan_control_cpu_devices | length > 0
+      - fan_control_gpu_devices | length == 1
+    fail_msg: >-
+      CoolerControl did not expose exactly one GPU and at least one CPU
+      temperature source. Check NVIDIA NVML support and sensor discovery.
+    quiet: true
+  when: fan_control_active_mode == 'raised'
+
+- name: Initialize controllable channel lists
+  ansible.builtin.set_fact:
+    fan_control_channels: []
+    fan_control_speed_channels: []
+
+- name: Collect motherboard and GPU fan channels
+  ansible.builtin.include_tasks: collect_channels.yml
+  loop: "{{ _fan_control_devices.json.devices }}"
+  loop_control:
+    loop_var: fan_control_device
+    label: "{{ fan_control_device.name }}"
+  when: fan_control_device.d_type in ['Hwmon', 'GPU']
+
+- name: Require every motherboard and GPU fan channel to be controllable
+  ansible.builtin.assert:
+    that:
+      - fan_control_channels | selectattr('d_type', 'equalto', 'Hwmon') | list | length > 0
+      - >-
+        fan_control_active_mode != 'raised'
+        or fan_control_channels | selectattr('d_type', 'equalto', 'GPU') | list | length > 0
+      - (fan_control_speed_channels | length) == (fan_control_channels | length)
+    fail_msg: >-
+      CoolerControl did not expose controllable fan channels for the selected
+      mode. Check it87 support, BIOS fan control and GPU NVML support.
+    quiet: true

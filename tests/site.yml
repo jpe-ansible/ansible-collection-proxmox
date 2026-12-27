@@ -20,6 +20,9 @@
 - name: Verify routine quorum headroom
   ansible.builtin.import_playbook: quorum_guard.yml
 
+- name: Verify fan_control guards
+  ansible.builtin.import_playbook: fan_control.yml
+
 - name: Verify node_watchdog guards
   ansible.builtin.import_playbook: node_watchdog.yml
 
