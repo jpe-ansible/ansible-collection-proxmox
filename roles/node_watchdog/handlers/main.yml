@@ -1,0 +1,21 @@
+---
+- name: Reload systemd for watchdog
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart watchdog
+  ansible.builtin.systemd_service:
+    name: watchdog
+    state: restarted
+  when:
+    - node_watchdog_enabled | bool
+    - node_watchdog_arm | bool
+
+# Restarting watchdog-mux with active clients can reset the node.
+- name: Report watchdog module change
+  ansible.builtin.debug:
+    msg: >-
+      WATCHDOG_MODULE is now '{{ node_watchdog_module }}'. watchdog-mux reads it
+      only at start and is deliberately NOT restarted, because that resets a node
+      with active HA. The change takes effect at this node's next reboot; until
+      then the previously loaded module remains in use.

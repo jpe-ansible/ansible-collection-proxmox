@@ -1,0 +1,13 @@
+---
+- name: Verify the daemon is actually running when armed
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.services['watchdog.service'].state | default('') == 'running'
+    fail_msg: >-
+      The watchdog daemon is not running after being armed. A watchdog that is
+      configured but not running is worse than none, because it reads as
+      protection that does not exist.
+    quiet: true
+  when:
+    - node_watchdog_enabled
+    - node_watchdog_arm

@@ -1,0 +1,91 @@
+---
+- name: Verify watchdog refusals without loading modules
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    test_templates: "{{ playbook_dir }}/../roles/node_watchdog/templates"
+  tasks:
+    - name: Load the watchdog without opting in
+      ansible.builtin.include_role:
+        name: node_watchdog
+        public: true
+
+    - name: Require inactive defaults and the device-free configuration
+      ansible.builtin.assert:
+        that:
+          - not node_watchdog_enabled
+          - node_watchdog_modprobe is skipped
+          - node_watchdog_module == 'softdog'
+          - "not (test_config is search('(?m)^\\s*watchdog-device'))"
+          - "'test-binary     = ' ~ node_watchdog_test_binary in test_config"
+          - "'test-timeout    = 30' in test_config"
+      vars:
+        test_config: "{{ lookup('ansible.builtin.template', test_templates ~ '/watchdog.conf.j2') }}"
+
+    - name: Check package exclusion on an HA manager
+      ansible.builtin.include_role:
+        name: node_watchdog
+        tasks_from: daemon
+      vars:
+        node_watchdog_enabled: true
+        node_watchdog_ha_manager: {stdout: install ok installed}
+
+    - name: Require the conflicting package to be excluded
+      ansible.builtin.assert:
+        that: not node_watchdog_daemon_available
+
+    - name: Require module changes to leave the HA multiplexer running
+      ansible.builtin.assert:
+        that:
+          - test_module_handler['ansible.builtin.debug'] is defined
+          - test_services == ['watchdog']
+      vars:
+        test_handlers: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/node_watchdog/handlers/main.yml') | from_yaml }}"
+        test_module_handler: "{{ test_handlers | selectattr('name', 'equalto', 'Report watchdog module change') | first }}"
+        test_services: >-
+          {{ test_handlers | map('dict2items') | flatten | selectattr('key', 'equalto', 'ansible.builtin.systemd_service')
+             | selectattr('value.name', 'defined') | map(attribute='value.name') | list }}
+
+    - name: Exercise both watchdog assertions
+      ansible.builtin.include_tasks: tasks/hardware_refusal.yml
+      vars:
+        test_role: node_watchdog
+        test_entry: "{{ test_case.entry }}"
+        node_watchdog_enabled: true
+        node_watchdog_module: ""
+        node_watchdog_arm: true
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+      loop:
+        - {name: empty module, entry: main, refusal: Assert a watchdog module was resolved}
+        - {name: missing armed service, entry: verify, refusal: Verify the daemon is actually running when armed}
+
+    - name: Exercise the rendered liveness test with synthetic filesystem and pool checks
+      ansible.builtin.command:
+        argv: [/bin/bash, -s]
+        stdin: |
+          zpool() { echo "fixture $CONDITION"; }
+          timeout() {
+            case "$1:$2" in
+              10:test) [[ "$CONDITION" != unreadable ]] ;;
+              10:sh) [[ "$CONDITION" != unwritable ]] ;;
+              15:zpool) zpool ;;
+              *) exit 2 ;;
+            esac
+          }
+          {{ lookup('ansible.builtin.template', test_templates ~ '/node_watchdog_test.j2') }}
+      environment:
+        CONDITION: "{{ item.state }}"
+      register: test_probe
+      changed_when: false
+      failed_when: test_probe.rc != item.rc or item.reason not in test_probe.stderr
+      loop:
+        - {state: unreadable, rc: 1, reason: pmxcfs unreadable}
+        - {state: unwritable, rc: 1, reason: pmxcfs not writable}
+        - {state: FAULTED, rc: 1, reason: neither ONLINE nor DEGRADED}
+        - {state: ONLINE, rc: 0, reason: ""}
+        - {state: DEGRADED, rc: 0, reason: ""}

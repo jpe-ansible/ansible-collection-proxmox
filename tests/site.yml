@@ -20,6 +20,9 @@
 - name: Verify routine quorum headroom
   ansible.builtin.import_playbook: quorum_guard.yml
 
+- name: Verify node_watchdog guards
+  ansible.builtin.import_playbook: node_watchdog.yml
+
 - name: Verify idrac_power guards
   ansible.builtin.import_playbook: idrac_power/verify.yml
 
