@@ -28,7 +28,7 @@ build_ignore:
   - .worktrees
   - .direnv
   - .github
-  - extensions/molecule
+  - molecule
   - .envrc
   - .ansible
   - .ansible-lint

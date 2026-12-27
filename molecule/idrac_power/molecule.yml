@@ -1,4 +1,7 @@
 ---
+driver:
+  name: docker
+
 platforms:
   - name: proxmox-idrac-power-test
     # renovate: datasource=docker depName=mirror.gcr.io/geerlingguy/docker-debian12-ansible
@@ -8,3 +11,8 @@ platforms:
     tmpfs:
       - /run
       - /tmp
+
+provisioner:
+  config_options:
+    defaults:
+      roles_path: ${MOLECULE_SCENARIO_DIRECTORY}/../../roles
