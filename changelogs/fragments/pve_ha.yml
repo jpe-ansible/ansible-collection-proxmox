@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.pve_ha - reconcile HA placement, validate relocation and guard replica and cloud-init maintenance.

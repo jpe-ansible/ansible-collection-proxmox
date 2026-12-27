@@ -1,0 +1,4 @@
+---
+pve_ha_cloudinit_orphan_cleanup_enabled: false
+
+pve_ha_cloudinit_orphan_cleanup_storages: []

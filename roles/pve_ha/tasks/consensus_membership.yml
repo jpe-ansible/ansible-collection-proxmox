@@ -1,0 +1,44 @@
+---
+- name: Derive the consensus store's voter hostnames from its tofu tag
+  ansible.builtin.set_fact:
+    pve_ha_consensus_voter_hostnames: >-
+      {{ (containers_from_tofu | default({})) | dict2items
+         | selectattr('value.tags', 'defined')
+         | selectattr('value.tags', 'contains', pve_ha_consensus_tag)
+         | map(attribute='key') | sort | list }}
+
+- name: Apply the derived voter set to the consensus anti-affinity group
+  ansible.builtin.set_fact:
+    pve_ha_anti_affinity_groups: >-
+      {{ pve_ha_anti_affinity_groups | rejectattr('name', 'equalto', pve_ha_consensus_group) | list
+         + [ (pve_ha_anti_affinity_groups | selectattr('name', 'equalto', pve_ha_consensus_group) | first)
+             | combine({'hostnames': pve_ha_consensus_voter_hostnames}) ] }}
+  when:
+    - pve_ha_consensus_voter_hostnames | length > 0
+    - pve_ha_anti_affinity_groups | selectattr('name', 'equalto', pve_ha_consensus_group) | list | length > 0
+
+- name: Refuse a consensus group derived below its quorum floor
+  ansible.builtin.fail:
+    msg: >-
+      pve_ha: the consensus anti-affinity group derived only
+      {{ pve_ha_consensus_voter_hostnames | length }} member(s) from the tofu
+      "{{ pve_ha_consensus_tag }}" tag (floor: {{ pve_ha_consensus_min_members }}). A
+      consensus/quorum service this small has no meaningful anti-affinity
+      coverage. If that count is genuinely current, lower
+      pve_ha_consensus_min_members; otherwise the desired state is missing
+      members — this is not a defect in the derivation itself.
+  when:
+    - pve_ha_consensus_voter_hostnames | length > 0
+    - pve_ha_consensus_voter_hostnames | length < pve_ha_consensus_min_members
+    - pve_ha_fail_on_unresolved | bool
+
+- name: Warn about a consensus group derived below its quorum floor (non-fatal mode)
+  ansible.builtin.debug:
+    msg: >-
+      pve_ha: the consensus anti-affinity group derived only
+      {{ pve_ha_consensus_voter_hostnames | length }} member(s) from the tofu
+      "{{ pve_ha_consensus_tag }}" tag (floor: {{ pve_ha_consensus_min_members }}).
+  when:
+    - pve_ha_consensus_voter_hostnames | length > 0
+    - pve_ha_consensus_voter_hostnames | length < pve_ha_consensus_min_members
+    - not (pve_ha_fail_on_unresolved | bool)

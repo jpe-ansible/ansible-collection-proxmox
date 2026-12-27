@@ -1,0 +1,6 @@
+---
+pve_ha_immovable_guests: {}
+
+pve_ha_builtin_datastores:
+  - local
+  - local-zfs

@@ -1,0 +1,91 @@
+---
+- name: Verify pve_ha derives consensus membership from the tofu tag
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: Set up a mixed-tag fixture at the quorum floor
+      ansible.builtin.set_fact:
+        pve_ha_anti_affinity_groups:
+          - name: consensus-voters
+            hostnames: [voter-a, voter-b]
+          - name: peer-pair
+            hostnames: [app-f, app-c]
+        containers_from_tofu:
+          voter-a: {tags: [terraform, container, consensus, secrets]}
+          voter-c: {tags: [terraform, container, consensus, secrets]}
+          voter-d: {tags: [terraform, container, consensus, secrets]}
+          app-g: {tags: [terraform, container, app-g]}
+          no-tags-guest: {}
+
+    - name: Derive consensus membership from the mixed-tag fixture
+      ansible.builtin.include_role:
+        name: pve_ha
+        tasks_from: consensus_membership.yml
+        public: true
+
+    - name: Assert only tagged guests replace the group, everything else untouched
+      ansible.builtin.assert:
+        that:
+          - (pve_ha_anti_affinity_groups | selectattr('name', 'equalto', 'consensus-voters')
+             | map(attribute='hostnames') | first | sort) == ['voter-a', 'voter-c', 'voter-d']
+          - (pve_ha_anti_affinity_groups | selectattr('name', 'equalto', 'peer-pair')
+             | map(attribute='hostnames') | first) == ['app-f', 'app-c']
+        fail_msg: >-
+          consensus membership derivation wrong: {{ pve_ha_anti_affinity_groups }}
+        success_msg: >-
+          the tofu "consensus" tag replaced the group's members; other groups
+          were left exactly as declared.
+
+    - name: Set up a fixture below the quorum floor
+      ansible.builtin.set_fact:
+        pve_ha_anti_affinity_groups:
+          - name: consensus-voters
+            hostnames: [voter-a, voter-b]
+        containers_from_tofu:
+          voter-a: {tags: [terraform, container, consensus, secrets]}
+          voter-b: {tags: [terraform, container, consensus, secrets]}
+        pve_ha_fail_on_unresolved: true
+
+    - name: Assert a below-floor derivation is refused
+      block:
+        - name: Derive consensus membership below the floor
+          ansible.builtin.include_role:
+            name: pve_ha
+            tasks_from: consensus_membership.yml
+
+        - name: Report that the below-floor derivation was accepted
+          ansible.builtin.fail:
+            msg: a consensus group derived below its quorum floor was accepted.
+      rescue:
+        - name: Confirm the floor was the reason
+          ansible.builtin.assert:
+            that:
+              - "'missing members' in (ansible_failed_result.msg | default(''))"
+            fail_msg: >-
+              failed for a different reason:
+              {{ ansible_failed_result.msg | default('') }}
+
+    - name: Set up a fixture with no tagged guests present
+      ansible.builtin.set_fact:
+        pve_ha_anti_affinity_groups:
+          - name: consensus-voters
+            hostnames: [voter-a, voter-b]
+        containers_from_tofu: {}
+
+    - name: Derive consensus membership with no tagged guests present
+      ansible.builtin.include_role:
+        name: pve_ha
+        tasks_from: consensus_membership.yml
+        public: true
+
+    - name: Assert an empty tofu inventory keeps the declared fallback
+      ansible.builtin.assert:
+        that:
+          - (pve_ha_anti_affinity_groups | selectattr('name', 'equalto', 'consensus-voters')
+             | map(attribute='hostnames') | first) == ['voter-a', 'voter-b']
+        fail_msg: >-
+          an empty tofu inventory should leave the declared default in place,
+          not empty the group out: {{ pve_ha_anti_affinity_groups }}

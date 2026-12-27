@@ -49,3 +49,6 @@
 
 - name: Verify driver hardware and settings guards
   ansible.builtin.import_playbook: nvidia_driver.yml
+
+- name: Verify high availability and replication guards
+  ansible.builtin.import_playbook: pve_ha.yml

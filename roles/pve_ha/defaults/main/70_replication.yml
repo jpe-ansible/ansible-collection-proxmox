@@ -1,0 +1,13 @@
+---
+pve_ha_replication_schedule: "*/5"
+pve_ha_replication_rate: 50
+
+pve_ha_replication_enabled_by_guest: {}
+
+pve_ha_replication_suspended_targets: []
+
+pve_ha_replication_jobnum: 0
+
+pve_ha_replication_affinity_rule: apps-replication-nodes
+
+pve_ha_verify_replication_affinity: true

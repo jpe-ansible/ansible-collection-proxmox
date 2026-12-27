@@ -1,0 +1,6 @@
+---
+pve_ha_shutdown_policy: ""
+
+pve_ha_datacenter_cfg_path: /etc/pve/datacenter.cfg
+
+pve_ha_pvesh_bin: pvesh

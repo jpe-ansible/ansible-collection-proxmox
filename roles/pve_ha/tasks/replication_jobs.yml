@@ -1,0 +1,139 @@
+---
+- name: Resolve the replication scope (containers + VMs, per-guest targets)
+  ansible.builtin.include_tasks: replication_scope.yml
+
+- name: Refuse an app guest with no replication job
+  ansible.builtin.fail:
+    msg: >-
+      pve_ha replication: no job for {{ item }} —
+      {{ 'present in the tofu inventory but publishes no ha_replication_target'
+         if (item in pve_ha_replication_ct_by_host or item in pve_ha_replication_vm_by_host)
+         else 'absent from the tofu inventory' }}. A singleton listed under
+      pve_ha_replication_ct_hostnames/pve_ha_replication_vm_names with no
+      viable replica has nowhere to relocate to on node loss.
+  loop: "{{ pve_ha_replication_ct_hostnames + pve_ha_replication_vm_names }}"
+  when: item in pve_ha_unsafe_singletons and pve_ha_fail_on_unresolved | bool
+
+- name: Warn about an app guest with no replication job (non-fatal mode)
+  ansible.builtin.debug:
+    msg: >-
+      pve_ha replication: no job for {{ item }} —
+      {{ 'present in the tofu inventory but publishes no ha_replication_target'
+         if (item in pve_ha_replication_ct_by_host or item in pve_ha_replication_vm_by_host)
+         else 'absent from the tofu inventory' }}.
+  loop: "{{ pve_ha_replication_ct_hostnames + pve_ha_replication_vm_names }}"
+  when: item in pve_ha_unsafe_singletons and not (pve_ha_fail_on_unresolved | bool)
+
+- name: Restrict to viable replication jobs
+  ansible.builtin.set_fact:
+    pve_ha_storage_nodes: {}
+    pve_ha_replication_job_storages: []
+    pve_ha_replication_jobs: "{{ pve_ha_replication_guests | default([]) | selectattr('viable') | list }}"
+
+- name: Refuse per-job enable overrides for unknown replication guests
+  ansible.builtin.assert:
+    that:
+      - >-
+        (pve_ha_replication_enabled_by_guest.keys() | list
+        | difference(pve_ha_replication_jobs | map(attribute='hostname') | list)
+        | length) == 0
+    fail_msg: >-
+      pve_ha_replication_enabled_by_guest contains guest keys without a
+      declared replication job.
+
+- name: Read cluster storage configuration
+  ansible.builtin.command: pvesh get /storage --output-format json
+  register: pve_ha_storage_raw
+  changed_when: false
+  check_mode: false
+  run_once: true
+
+- name: Parse storage-to-nodes availability (empty list = all nodes)
+  ansible.builtin.set_fact:
+    pve_ha_storage_nodes: >-
+      {{ pve_ha_storage_nodes | default({}) | combine({
+           item.storage: (item.nodes | default('') | split(',')
+                          | reject('equalto', '') | list)
+         }) }}
+  loop: "{{ pve_ha_storage_raw.stdout | from_json }}"
+  loop_control:
+    label: "{{ item.storage }}"
+  run_once: true
+
+- name: Read live guest placement for the replicated container config reads
+  ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+  register: pve_ha_replication_placement_raw
+  changed_when: false
+  check_mode: false
+  run_once: true
+
+- name: Read each replicated CONTAINER's LXC config (to find its volumes' storage ids)
+  ansible.builtin.command: >-
+    pvesh get /nodes/{{ placement.node | default(item.node) }}/lxc/{{ item.vmid }}/config
+    --output-format json
+  loop: "{{ pve_ha_replication_jobs | selectattr('kind', 'equalto', 'ct') | list }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+  vars:
+    placement: >-
+      {{ pve_ha_replication_placement_raw.stdout | from_json
+         | selectattr('type', 'equalto', 'lxc')
+         | selectattr('vmid', 'equalto', item.vmid | int)
+         | list | first | default({}) }}
+  register: pve_ha_guest_configs_raw
+  changed_when: false
+  check_mode: false
+  run_once: true
+
+- name: Resolve each CONTAINER job's required storage ids from its volumes
+  ansible.builtin.set_fact:
+    pve_ha_replication_job_storages: >-
+      {{ pve_ha_replication_job_storages | default([]) + [ {
+           'hostname': item.item.hostname,
+           'target': item.item.target,
+           'storages': ((item.stdout | from_json) | dict2items
+             | selectattr('key', 'match', '^(rootfs|mp[0-9]+)$')
+             | rejectattr('value', 'match', '^/')
+             | map(attribute='value')
+             | map('regex_replace', '^([^:]+):.*$', '\1')
+             | unique | list)
+         } ] }}
+  loop: "{{ pve_ha_guest_configs_raw.results }}"
+  loop_control:
+    label: "{{ item.item.hostname }}"
+  run_once: true
+
+- name: Resolve each VM job's required storage ids from its published disks
+  ansible.builtin.set_fact:
+    pve_ha_replication_job_storages: >-
+      {{ pve_ha_replication_job_storages | default([]) + [ {
+           'hostname': item.hostname,
+           'target': item.target,
+           'storages': (item.disks | default([]) | map(attribute='datastore') | unique | list)
+         } ] }}
+  loop: "{{ pve_ha_replication_jobs | selectattr('kind', 'equalto', 'vm') | list }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+  run_once: true
+
+- name: Fail if a replication target lacks a volume's required storage
+  ansible.builtin.fail:
+    msg: >-
+      pve_ha replication: guest '{{ item.0.hostname }}' has a volume on
+      storage '{{ item.1 }}', but target node '{{ item.0.target }}' does
+      not have that storage. pvesr replicates to the SAME storage id on the
+      target, so this job would fail on every sync and leave the guest with
+      no replica. Nodes that DO have '{{ item.1 }}':
+      {{ (item.1 not in pve_ha_storage_nodes)
+         | ternary('NONE (storage missing)',
+                   pve_ha_storage_nodes[item.1] | default([]) | join(', ')) }}.
+      Fix by adding '{{ item.1 }}' to '{{ item.0.target }}' in
+      /etc/pve/storage.cfg, or changing this guest's declared
+      ha_replication_target to a node that shares this storage.
+  loop: "{{ pve_ha_replication_job_storages | default([]) | subelements('storages') }}"
+  loop_control:
+    label: "{{ item.0.hostname }} / {{ item.1 }}"
+  when: >-
+    item.1 not in pve_ha_storage_nodes or
+    (pve_ha_storage_nodes[item.1] | length > 0 and item.0.target not in pve_ha_storage_nodes[item.1])
+  run_once: true

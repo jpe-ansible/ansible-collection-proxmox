@@ -1,0 +1,99 @@
+---
+- name: Verify pve_ha home-pin scope
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    containers_from_tofu:
+      voter-a: {ansible_pct_vmid: 81002, node: node-a}
+      voter-b: {ansible_pct_vmid: 81004, node: node-b}
+      app-e: {ansible_pct_vmid: 81008, node: node-a}
+      app-c: {ansible_pct_vmid: 81009, node: node-c}
+      some-app: {ansible_pct_vmid: 81021, node: node-b}
+      homeless: {ansible_pct_vmid: 81022}
+
+    vms_from_tofu:
+      app-a: {vmid: 81003, node: node-b}
+      worker-vm: {vmid: 81023, node: node-a}
+
+    pve_ha_ct_hostnames: [voter-a, voter-b, app-e, app-c, homeless]
+    pve_ha_replication_ct_hostnames: [app-e]
+    pve_ha_vm_names: [app-a, worker-vm]
+    pve_ha_replication_vm_names: [app-a]
+    pve_ha_unsafe_singletons: [app-c]
+
+  tasks:
+    - name: Derive the scope with estate-wide enrollment OFF
+      ansible.builtin.include_tasks: ../../roles/pve_ha/tasks/home_pin_scope.yml
+      vars:
+        pve_ha_manage_all: false
+
+    - name: Assert the default scope pins the replica-less tier-0 guests only
+      ansible.builtin.assert:
+        that:
+          - (pve_ha_home_entries | map(attribute='key') | sort)
+            == ['voter-a', 'voter-b']
+          - pve_ha_unpinnable_hosts == ['homeless']
+          - "'app-e' not in pve_ha_pinned_hostnames"
+          - "'app-c' not in pve_ha_pinned_hostnames"
+          - "'some-app' not in pve_ha_pinned_hostnames"
+        fail_msg: >-
+          default home-pin scope is wrong: entries=
+          {{ pve_ha_home_entries | map(attribute='key') | list }}
+          unpinnable={{ pve_ha_unpinnable_hosts }}
+        success_msg: >-
+          pins both replica-less tier-0 guests, excludes the pvesr singleton and
+          the HA-refused guest, leaves the rest of the estate alone, and reports
+          the guest with no home node.
+
+    - name: Assert the VM scope pins the replica-less VM only
+      ansible.builtin.assert:
+        that:
+          - (pve_ha_home_vm_entries | map(attribute='key') | list) == ['worker-vm']
+          - "'app-a' not in pve_ha_pinned_vm_names"
+        fail_msg: >-
+          VM home-pin scope is wrong:
+          {{ pve_ha_home_vm_entries | map(attribute='key') | list }}
+        success_msg: >-
+          pins the replica-less VM (worker-vm) and excludes the pvesr-replicated
+          singleton VM (app-a) — the regression this covers is a
+          replicated VM landing in BOTH its pair's strict rule and a home pin,
+          which would conflict.
+
+    - name: Assert each pinned guest groups onto its own home node
+      ansible.builtin.assert:
+        that:
+          - (pve_ha_home_entries | groupby('value.node') | map(attribute=0) | sort)
+            == ['node-a', 'node-b']
+        fail_msg: >-
+          home-node grouping is wrong:
+          {{ pve_ha_home_entries | groupby('value.node') | map(attribute=0) | list }}
+        success_msg: >-
+          one strict rule per home node — the two anti-affinity peers stay on
+          separate nodes by construction.
+
+    - name: Derive the scope with estate-wide enrollment ON
+      ansible.builtin.include_tasks: ../../roles/pve_ha/tasks/home_pin_scope.yml
+      vars:
+        pve_ha_manage_all: true
+
+    - name: Assert estate-wide enrollment widens the pin to the rest of the estate
+      ansible.builtin.assert:
+        that:
+          - (pve_ha_home_entries | map(attribute='key') | sort)
+            == ['some-app', 'voter-a', 'voter-b']
+          - "'app-e' not in pve_ha_pinned_hostnames"
+          - "'app-c' not in pve_ha_pinned_hostnames"
+          - (pve_ha_home_vm_entries | map(attribute='key') | sort)
+            == ['worker-vm']
+          - "'app-a' not in pve_ha_pinned_vm_names"
+        fail_msg: >-
+          estate-wide home-pin scope is wrong:
+          {{ pve_ha_home_entries | map(attribute='key') | list }}
+          vms={{ pve_ha_home_vm_entries | map(attribute='key') | list }}
+        success_msg: >-
+          adds the non-tier-0 guest while still excluding the pvesr singleton
+          and the HA-refused guest; the replicated VM is excluded here too
+          (estate-wide enrollment widens scope to "every guest", not "every
+          guest ignoring the replicated-singleton exclusion").
