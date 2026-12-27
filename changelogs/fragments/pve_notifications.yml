@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.pve_notifications - manage an ntfy webhook and event matchers from one selected writer.

@@ -1,0 +1,59 @@
+---
+argument_specs:
+  main:
+    short_description: Route Proxmox VE notifications to an ntfy webhook
+    description: Manage a single webhook and add missing matchers through the Proxmox API.
+    options:
+      pve_notifications_enabled:
+        description: Manage notifications.
+        type: bool
+        default: true
+      pve_notifications_config_host:
+        description: Inventory name of the single writer. Required in the selected play when enabled.
+        type: str
+        default: ""
+      pve_notifications_ntfy_target:
+        description: Webhook target name in Proxmox VE.
+        type: str
+        default: ntfy-proxmox
+      pve_notifications_ntfy_url:
+        description: Absolute topic publish URL required on the writer.
+        type: str
+        default: ""
+      pve_notifications_ntfy_method:
+        description: Lowercase HTTP method for publishing.
+        type: str
+        default: post
+      pve_notifications_ntfy_title_template:
+        description: ASCII Handlebars title rendered by Proxmox VE at delivery.
+        type: str
+        default: "{% raw %}{{ fields.type }} ({{ fields.hostname }}) =?UTF-8?Q?=E2=80=94?= {{ title }}{% endraw %}"
+      pve_notifications_ntfy_body_template:
+        description: Handlebars message body rendered by Proxmox VE.
+        type: str
+        default: "{% raw %}{{ message }}{% endraw %}"
+      pve_notifications_ntfy_token:
+        description: Compatibility input only. The webhook does not use this value.
+        type: str
+        default: ""
+      pve_notifications_matchers:
+        description: Named event matchers to add when absent.
+        type: list
+        elements: dict
+        options:
+          name:
+            description: Matcher identifier.
+            type: str
+            required: true
+          type:
+            description: Event type to match exactly.
+            type: str
+            required: true
+          severity:
+            description: Optional severity filter.
+            type: str
+        default:
+          - {name: ntfy-proxmox-vzdump-failed, type: vzdump, severity: error}
+          - {name: ntfy-proxmox-fencing, type: fencing}
+          - {name: ntfy-proxmox-replication-failed, type: replication}
+          - {name: ntfy-proxmox-package-updates, type: package-updates}

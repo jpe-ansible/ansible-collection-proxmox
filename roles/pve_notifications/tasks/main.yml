@@ -1,0 +1,132 @@
+---
+- name: Require a selected notification writer
+  ansible.builtin.assert:
+    that:
+      - pve_notifications_config_host | trim | length > 0
+      - pve_notifications_config_host in ansible_play_hosts_all
+    fail_msg: Supply pve_notifications_config_host and include it in the play.
+  when:
+    - pve_notifications_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type | default('')) != 'docker'
+  tags:
+    - pve_notifications
+
+- name: Configure ntfy notifications from the single config host
+  when:
+    - pve_notifications_enabled | bool
+    - inventory_hostname == pve_notifications_config_host
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type | default('')) != 'docker'
+  tags:
+    - pve_notifications
+  block:
+    - name: Require a named webhook and a publish URL
+      ansible.builtin.assert:
+        that:
+          - pve_notifications_ntfy_target | trim | length > 0
+          - pve_notifications_ntfy_url is match('^https?://[^/\s]+/[^/\s]+')
+          - pve_notifications_ntfy_url | urlsplit('hostname') | default('', true) | length > 0
+        fail_msg: Set pve_notifications_ntfy_target and an absolute pve_notifications_ntfy_url with a topic.
+        quiet: true
+
+    - name: Render the ntfy webhook body and Title header for the PVE API
+      ansible.builtin.set_fact:
+        pve_notifications_ntfy_body_b64: "{{ pve_notifications_ntfy_body_template | b64encode }}"
+        pve_notifications_ntfy_header: "name=Title,value={{ pve_notifications_ntfy_title_template | b64encode }}"
+
+    - name: Check whether the ntfy webhook target already exists
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - get
+          - "/cluster/notifications/endpoints/webhook/{{ pve_notifications_ntfy_target }}"
+          - --output-format
+          - json
+      no_log: true
+      register: pve_notifications_target_check
+      changed_when: false
+      failed_when: false
+      # Read-only; a check run needs the live state to preview any drift.
+      check_mode: false
+
+    - name: Create the ntfy webhook target
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - create
+          - /cluster/notifications/endpoints/webhook
+          - --name
+          - "{{ pve_notifications_ntfy_target }}"
+          - --url
+          - "{{ pve_notifications_ntfy_url }}"
+          - --method
+          - "{{ pve_notifications_ntfy_method }}"
+          - --body
+          - "{{ pve_notifications_ntfy_body_b64 }}"
+          - --header
+          - "{{ pve_notifications_ntfy_header }}"
+          - --comment
+          - Managed by jacobpevans.proxmox.pve_notifications
+      no_log: true
+      when: pve_notifications_target_check.rc != 0
+      changed_when: true
+
+    # rc == 0 means the target already exists; keep its URL/method/body/header
+    # in sync rather than re-creating (pvesh create fails on a name that exists).
+    - name: Update the ntfy webhook target if its URL, method, body or header drifted
+      vars:
+        pve_notifications_current: "{{ pve_notifications_target_check.stdout | from_json }}"
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - set
+          - "/cluster/notifications/endpoints/webhook/{{ pve_notifications_ntfy_target }}"
+          - --url
+          - "{{ pve_notifications_ntfy_url }}"
+          - --method
+          - "{{ pve_notifications_ntfy_method }}"
+          - --body
+          - "{{ pve_notifications_ntfy_body_b64 }}"
+          - --header
+          - "{{ pve_notifications_ntfy_header }}"
+      no_log: true
+      when:
+        - pve_notifications_target_check.rc == 0
+        - (pve_notifications_ntfy_url != pve_notifications_current.url) or
+          (pve_notifications_ntfy_method != pve_notifications_current.method) or
+          (pve_notifications_ntfy_body_b64 != (pve_notifications_current.body | default(''))) or
+          ([pve_notifications_ntfy_header] != (pve_notifications_current.header | default([])))
+      changed_when: true
+
+    - name: Check which matchers already exist
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - get
+          - "/cluster/notifications/matchers/{{ item.name }}"
+          - --output-format
+          - json
+      loop: "{{ pve_notifications_matchers }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: pve_notifications_matcher_check
+      changed_when: false
+      failed_when: false
+      # Read-only; a check run needs the live state to preview any drift.
+      check_mode: false
+
+    - name: Create missing matchers routed at the ntfy target
+      ansible.builtin.command:
+        argv: >-
+          {{
+            ['pvesh', 'create', '/cluster/notifications/matchers',
+             '--name', item.item.name,
+             '--target', pve_notifications_ntfy_target,
+             '--match-field', 'exact:type=' + item.item.type,
+             '--comment', 'Managed by jacobpevans.proxmox.pve_notifications']
+            + (['--match-severity', item.item.severity] if item.item.severity is defined else [])
+          }}
+      loop: "{{ pve_notifications_matcher_check.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      when: item.rc != 0
+      changed_when: true

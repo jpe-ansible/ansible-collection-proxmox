@@ -25,3 +25,6 @@
 
 - name: Verify configuration backup retention and recovery
   ansible.builtin.import_playbook: pve_config_backup.yml
+
+- name: Verify notification targeting and matcher creation
+  ansible.builtin.import_playbook: pve_notifications.yml

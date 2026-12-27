@@ -12,6 +12,7 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [pve_disk_inventory](roles/pve_disk_inventory/README.md) | Reads physical drives and optionally publishes a combined inventory |
 | [protected_pct_set](roles/protected_pct_set/README.md) | Runs one `pct set` and keeps the protection of the container |
 | [upgrade](roles/upgrade/README.md) | Upgrades one node: gates, snapshot, packages, restart, after checks |
+| [pve_notifications](roles/pve_notifications/README.md) | Manages one ntfy webhook and adds missing matchers |
 | [pve_config_backup](roles/pve_config_backup/README.md) | Archives the cluster configuration and retains recent copies |
 | [hba_storcli](roles/hba_storcli/README.md) | Checks controller drive states for passthrough |
 

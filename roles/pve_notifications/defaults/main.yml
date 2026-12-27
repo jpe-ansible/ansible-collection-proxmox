@@ -1,0 +1,22 @@
+---
+pve_notifications_enabled: true
+pve_notifications_config_host: ""
+pve_notifications_ntfy_target: ntfy-proxmox
+pve_notifications_ntfy_url: ""
+# The API expects a lowercase method and ASCII header values.
+pve_notifications_ntfy_method: post
+pve_notifications_ntfy_title_template: "{% raw %}{{ fields.type }} ({{ fields.hostname }}) =?UTF-8?Q?=E2=80=94?= {{ title }}{% endraw %}"
+pve_notifications_ntfy_body_template: "{% raw %}{{ message }}{% endraw %}"
+# Compatibility input only. The webhook does not send a token.
+pve_notifications_ntfy_token: ""
+
+pve_notifications_matchers:
+  - name: ntfy-proxmox-vzdump-failed
+    type: vzdump
+    severity: error
+  - name: ntfy-proxmox-fencing
+    type: fencing
+  - name: ntfy-proxmox-replication-failed
+    type: replication
+  - name: ntfy-proxmox-package-updates
+    type: package-updates
