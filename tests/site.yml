@@ -106,3 +106,6 @@
 
 - name: Verify high availability and replication guards
   ansible.builtin.import_playbook: pve_ha.yml
+
+- name: Verify peer trust and unreachable peer handling
+  ansible.builtin.import_playbook: cluster_ssh_trust/verify_unreachable_peer_exclusion.yml
