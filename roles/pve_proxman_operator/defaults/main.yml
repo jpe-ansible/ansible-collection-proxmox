@@ -1,0 +1,16 @@
+---
+pve_proxman_operator_provision_node: ""
+pve_proxman_operator_username: ""
+pve_proxman_operator_group: ""
+pve_proxman_operator_bao_url: ""
+pve_proxman_operator_bao_token: ""
+pve_proxman_operator_policy: ""
+pve_proxman_operator_mount: secret
+pve_proxman_operator_path: ""
+pve_proxman_operator_roles:
+  - name: ProxManObserve
+    path: /
+    privileges: [Sys.Audit, Datastore.Audit, Pool.Audit]
+  - name: ProxManGuestOperate
+    path: /vms
+    privileges: [VM.Audit, VM.PowerMgmt, VM.Console]

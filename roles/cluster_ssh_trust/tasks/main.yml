@@ -1,0 +1,257 @@
+---
+- name: Require peer names and scan targets before managing trust
+  ansible.builtin.assert:
+    that:
+      - cluster_ssh_trust_peers | length > 0
+      - cluster_ssh_trust_scan_targets | length > 0
+      - cluster_ssh_trust_scan_targets | reject('match', '^[A-Za-z0-9:][A-Za-z0-9._:-]*$') | list | length == 0
+    fail_msg: Supply cluster_ssh_trust_peers or the pve_cluster_members inventory group and valid scan targets.
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags: [cluster_ssh_trust]
+
+- name: Ensure root .ssh directory exists
+  ansible.builtin.file:
+    path: /root/.ssh
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: cluster_ssh_trust_enabled | bool
+  tags:
+    - cluster_ssh_trust
+
+- name: Seed cluster peer host keys into known_hosts (idempotent)
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: >-
+      set -o pipefail;
+      touch /root/.ssh/known_hosts;
+      before=$(sort -u /root/.ssh/known_hosts | sha1sum);
+      scanned=$(ssh-keyscan -T 5 {{ cluster_ssh_trust_scan_targets | map('quote') | join(' ') }} 2>/dev/null || true);
+      printf '%s\n' "$scanned" >> /root/.ssh/known_hosts;
+      sort -u -o /root/.ssh/known_hosts /root/.ssh/known_hosts;
+      after=$(sha1sum /root/.ssh/known_hosts);
+      reachable=$(printf '%s\n' "$scanned" | awk 'NF && $1 !~ /^#/ {print $1}' | sort -u | grep -c . || true);
+      echo "RESOLVED=$reachable/{{ cluster_ssh_trust_scan_targets | length }}";
+      [[ "${before%% *}" == "${after%% *}" ]] && echo UNCHANGED || echo CHANGED
+  register: cluster_ssh_trust_seed
+  changed_when: cluster_ssh_trust_seed.stdout_lines[-1] == "CHANGED"
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - cluster_ssh_trust_scan_targets | length > 0
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - cluster_ssh_trust
+
+- name: Assert at least one cluster peer's host keys were scanned
+  ansible.builtin.assert:
+    that:
+      - scanned_count | int > 0
+    fail_msg: >-
+      ssh-keyscan resolved NONE of the {{ cluster_ssh_trust_scan_targets | length }}
+      configured scan targets ({{ cluster_ssh_trust_scan_targets | join(', ') }}),
+      so known_hosts was not seeded and inter-node root SSH will fail. The
+      usual cause is a peer list that no longer matches live cluster
+      membership -- compare it against `pvecm nodes`.
+    success_msg: >-
+      host keys scanned for {{ scanned_count }} of
+      {{ cluster_ssh_trust_scan_targets | length }} scan targets
+  vars:
+    scanned_count: >-
+      {{ (cluster_ssh_trust_seed.stdout_lines[0] | default('RESOLVED=0/0'))
+         | regex_replace('^RESOLVED=', '') | split('/') | first }}
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - cluster_ssh_trust_scan_targets | length > 0
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - not cluster_ssh_trust_seed.skipped | default(false)
+  tags:
+    - cluster_ssh_trust
+
+- name: Read this node's public key
+  ansible.builtin.slurp:
+    src: /root/.ssh/id_rsa.pub
+  register: cluster_ssh_trust_id_rsa_pub
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - cluster_ssh_trust
+
+- name: Read the shared authorized_keys
+  ansible.builtin.slurp:
+    src: /etc/pve/priv/authorized_keys
+  register: cluster_ssh_trust_shared_authorized_keys
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - cluster_ssh_trust
+
+- name: Determine whether this node's public key is present in the shared authorized_keys
+  ansible.builtin.set_fact:
+    cluster_ssh_trust_pubkey_present: >-
+      {{
+        (cluster_ssh_trust_id_rsa_pub.content | b64decode).split()[:2] | join(' ')
+        in (cluster_ssh_trust_shared_authorized_keys.content | b64decode)
+      }}
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - cluster_ssh_trust
+
+- name: Repair the shared authorized_keys if this node's key is missing (pvecm updatecerts)
+  ansible.builtin.command:
+    cmd: pvecm updatecerts --force
+  changed_when: true
+  notify: Restart pveproxy and pvedaemon
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - not cluster_ssh_trust_pubkey_present
+  tags:
+    - cluster_ssh_trust
+
+- name: Flush the pveproxy/pvedaemon restart before checking the served certificate
+  ansible.builtin.meta: flush_handlers
+
+- name: Re-read this node's public key after the repair attempt
+  ansible.builtin.slurp:
+    src: /root/.ssh/id_rsa.pub
+  register: cluster_ssh_trust_id_rsa_pub
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - not ansible_check_mode
+  tags:
+    - cluster_ssh_trust
+
+- name: Re-read the shared authorized_keys after the repair attempt
+  ansible.builtin.slurp:
+    src: /etc/pve/priv/authorized_keys
+  register: cluster_ssh_trust_shared_authorized_keys
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - not ansible_check_mode
+  tags:
+    - cluster_ssh_trust
+
+- name: Assert this node's public key is present in the shared authorized_keys after repair
+  ansible.builtin.assert:
+    that:
+      - >-
+        (cluster_ssh_trust_id_rsa_pub.content | b64decode).split()[:2] | join(' ')
+        in (cluster_ssh_trust_shared_authorized_keys.content | b64decode)
+    fail_msg: >-
+      this node's public key is still not present in
+      /etc/pve/priv/authorized_keys after `pvecm updatecerts --force` --
+      inter-node SSH (migration, pvecm) will keep failing for this node.
+    success_msg: "this node's public key is present in the shared authorized_keys"
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - not ansible_check_mode
+  tags:
+    - cluster_ssh_trust
+
+- name: Read the pinned certificate's fingerprint
+  ansible.builtin.command:
+    cmd: openssl x509 -in /etc/pve/local/pve-ssl.pem -noout -fingerprint -sha256
+  register: cluster_ssh_trust_pinned_cert
+  changed_when: false
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - not ansible_check_mode
+  tags:
+    - cluster_ssh_trust
+
+- name: Read pveproxy's served certificate fingerprint
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: >-
+      set -o pipefail;
+      openssl s_client -connect 127.0.0.1:8006 </dev/null 2>/dev/null
+      | openssl x509 -noout -fingerprint -sha256
+  register: cluster_ssh_trust_served_cert
+  changed_when: false
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - not ansible_check_mode
+  tags:
+    - cluster_ssh_trust
+
+- name: Assert pveproxy is serving the pinned certificate
+  ansible.builtin.assert:
+    that:
+      - cluster_ssh_trust_served_cert.stdout == cluster_ssh_trust_pinned_cert.stdout
+    fail_msg: >-
+      pveproxy is serving {{ cluster_ssh_trust_served_cert.stdout }} but the
+      pinned certificate at /etc/pve/local/pve-ssl.pem is
+      {{ cluster_ssh_trust_pinned_cert.stdout }} -- pveproxy is still running
+      with the certificate from before the repair. Every cross-node API call
+      to this node will keep failing TLS verification until it restarts.
+    success_msg: "pveproxy is serving the pinned certificate"
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - not ansible_check_mode
+  tags:
+    - cluster_ssh_trust
+
+- name: Warn about cluster peers excluded as unreachable
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: {{ cluster_ssh_trust_unreachable_peers | join(', ') }} unreachable
+      this run and excluded from the by-IP reachability proof below. Their
+      known_hosts/authorized_keys entries are left untouched (never dropped) --
+      this converge is not proof their trust is still correct, only that it was
+      not re-verified.
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - cluster_ssh_trust_unreachable_peers | length > 0
+  tags:
+    - cluster_ssh_trust
+
+- name: Verify SSH to every peer by IP actually succeeds
+  ansible.builtin.command:
+    cmd: ssh -n -o BatchMode=yes -o ConnectTimeout=5 root@{{ item }} true
+  loop: "{{ cluster_ssh_trust_peer_ips }}"
+  loop_control:
+    label: "{{ item }}"
+  register: cluster_ssh_trust_peer_reachability
+  changed_when: false
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - cluster_ssh_trust_peer_ips | length > 0
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - not ansible_check_mode
+  tags:
+    - cluster_ssh_trust
+
+- name: Assert every peer is reachable by IP
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+    fail_msg: >-
+      ssh root@{{ item.item }} (by IP, the address native migration/pvecm
+      use) failed with rc={{ item.rc }}: {{ item.stderr | default('') }}.
+      known_hosts and/or the shared authorized_keys entry for this pair are
+      still wrong -- inter-node operations to/from this peer will keep
+      failing.
+    success_msg: "peer {{ item.item }} reachable by IP"
+  loop: "{{ cluster_ssh_trust_peer_reachability.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - cluster_ssh_trust_enabled | bool
+    - cluster_ssh_trust_peer_ips | length > 0
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - not ansible_check_mode
+  tags:
+    - cluster_ssh_trust

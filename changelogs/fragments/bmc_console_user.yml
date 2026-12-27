@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.bmc_console_user - manage restricted console users with explicit password rotation and safe slot selection.

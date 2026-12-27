@@ -1,0 +1,85 @@
+---
+argument_specs:
+  main:
+    short_description: Manage restricted console users through RACADM
+    description: Read credentials on the controller and configure console access only for explicitly enabled targets.
+    options:
+      bmc_console_user_targets:
+        description: Console accounts. Enabled targets require a name, path, slot and field mapping.
+        type: list
+        elements: dict
+        default: []
+        options:
+          name:
+            description: Target label.
+            type: str
+          enabled:
+            description: Reconcile this account.
+            type: bool
+            required: true
+          path:
+            description: Record path relative to the KV v2 mount.
+            type: str
+          user_index:
+            description: Preferred free slot from 1 through 16.
+            type: int
+          fields:
+            description: Field names in the record.
+            type: dict
+            options:
+              host:
+                description: Field containing the controller endpoint.
+                type: str
+              user:
+                description: Field containing the console user name.
+                type: str
+              password:
+                description: Field containing the console password.
+                type: str
+      bmc_console_user_admin_username:
+        description: Administrative login, defaulting to idrac_admin_username.
+        type: str
+      bmc_console_user_admin_password:
+        description: Administrative password, defaulting to idrac_admin_password.
+        type: str
+        no_log: true
+      idrac_admin_username:
+        description: Optional default administrative login.
+        type: str
+      idrac_admin_password:
+        description: Optional default administrative password.
+        type: str
+        no_log: true
+      bmc_console_user_racadm_auth_responses:
+        description: RACADM prompt patterns mapped to the supplied administrative credentials.
+        type: dict
+        no_log: true
+      bmc_console_user_bao_addr:
+        description: OpenBao endpoint.
+        type: str
+        default: ""
+      bmc_console_user_bao_token:
+        description: Controller token with read access to the selected records.
+        type: str
+        default: ""
+        no_log: true
+      bmc_console_user_kv_mount:
+        description: KV v2 mount.
+        type: str
+        default: secret
+      bmc_console_user_reset_password:
+        description: Explicitly rotate existing console passwords.
+        type: bool
+        default: false
+      bmc_console_user_privilege_mask:
+        description: Login and console redirection privileges.
+        type: str
+        default: "0x00000021"
+      bmc_console_user_ipmi_privilege:
+        description: LAN and serial privilege level. The default denies access.
+        type: int
+        default: 15
+      bmc_console_user_sol_enabled:
+        description: Serial over LAN setting.
+        type: int
+        default: 0

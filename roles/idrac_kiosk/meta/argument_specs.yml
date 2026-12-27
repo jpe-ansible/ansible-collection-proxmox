@@ -1,0 +1,35 @@
+---
+argument_specs:
+  main:
+    short_description: Display console viewers in a Wayland kiosk
+    description: Run a dedicated Chromium session with a local console page or a supplied URL.
+    options:
+      idrac_kiosk_enabled:
+        description: Enable the kiosk. Disabling stops the managed service and restores power-key handling on physical systemd hosts.
+        type: bool
+        default: false
+      idrac_kiosk_consoles:
+        description: Ordered viewers. Supply at least one for the generated page when enabled.
+        type: list
+        elements: dict
+        default: []
+        options:
+          label:
+            description: Accessible title for the viewer.
+            type: str
+            required: true
+          url:
+            description: URL of the console viewer.
+            type: str
+            required: true
+      idrac_kiosk_data_dir:
+        description: Directory containing the generated landing page.
+        type: path
+        default: /opt/idrac-kiosk
+      idrac_kiosk_url:
+        description: URL to open. Defaults to index.html in the data directory.
+        type: str
+      idrac_kiosk_user:
+        description: Unprivileged account for the Wayland session.
+        type: str
+        default: kiosk

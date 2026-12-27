@@ -1,0 +1,57 @@
+---
+argument_specs:
+  main:
+    short_description: Provision a dedicated ProxMan operator
+    description: Check the writer and publication grants before managing a dedicated user, group and role assignments.
+    options:
+      pve_proxman_operator_provision_node:
+        description: Inventory name of the only host selected for the play.
+        type: str
+        default: ""
+      pve_proxman_operator_username:
+        description: Dedicated user ID in the pve realm.
+        type: str
+        default: ""
+      pve_proxman_operator_group:
+        description: Dedicated group for the managed ACLs.
+        type: str
+        default: ""
+      pve_proxman_operator_bao_url:
+        description: HTTPS endpoint for OpenBao.
+        type: str
+        default: ""
+      pve_proxman_operator_bao_token:
+        description: Controller token for the declared policy and exact record.
+        type: str
+        no_log: true
+        default: ""
+      pve_proxman_operator_policy:
+        description: Required non-root policy on the authenticated token.
+        type: str
+        default: ""
+      pve_proxman_operator_mount:
+        description: KV v2 mount for the credential.
+        type: str
+        default: secret
+      pve_proxman_operator_path:
+        description: Record path relative to the mount.
+        type: str
+        default: ""
+      pve_proxman_operator_roles:
+        description: Dedicated roles with propagated group grants. Defaults to audit and guest operation.
+        type: list
+        elements: dict
+        options:
+          name:
+            description: Role ID managed by this role.
+            type: str
+            required: true
+          path:
+            description: Absolute ACL path.
+            type: str
+            required: true
+          privileges:
+            description: Exact privileges for the role.
+            type: list
+            elements: str
+            required: true

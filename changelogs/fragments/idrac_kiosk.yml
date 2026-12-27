@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.idrac_kiosk - display a caller-defined list of consoles or a custom URL in an opt-in kiosk.

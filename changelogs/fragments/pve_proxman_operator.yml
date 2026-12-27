@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.pve_proxman_operator - provision a dedicated operator with scoped group grants and create-only credential publication.

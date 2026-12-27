@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.cluster_ssh_trust - seed peer keys, repair shared authorization and verify certificate and SSH access.
