@@ -2,6 +2,3 @@
 collections:
   - name: community.general
     version: '>=10.0.0'
-  # Resolve fully qualified calls between roles when testing a checkout.
-  - name: .
-    type: dir

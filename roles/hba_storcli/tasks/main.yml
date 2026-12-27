@@ -5,7 +5,7 @@
 
 - name: Detect a MegaRAID/PERC-family RAID controller on the PCI bus
   ansible.builtin.include_role:
-    name: jacobpevans.proxmox.hardware_facts
+    name: hardware_facts
     tasks_from: lspci
     apply:
       tags:
