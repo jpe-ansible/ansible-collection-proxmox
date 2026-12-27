@@ -1,0 +1,35 @@
+---
+lxc_gpu_features_map: {}
+
+lxc_gpu_features_nvidia_guest_features:
+  dri: false
+  kfd: false
+  nvidia: true
+
+lxc_gpu_features_legacy_engine_vmids_from_tofu: {}
+
+lxc_gpu_features_engine_handoff_pre_stop: false
+lxc_gpu_features_engine_handoff_vmids_from_tofu: {}
+
+lxc_gpu_features_dri_major: 226
+lxc_gpu_features_kfd_major: 235
+
+lxc_gpu_features_nvidia_device_root: /dev
+lxc_gpu_features_nvidia_device_depth: 1
+
+lxc_gpu_features_nvidia_requested: >-
+  {{
+    (
+      lxc_gpu_features_resolved | default({}) | dict2items
+      | selectattr('key', 'in', lxc_gpu_features_present | default([]))
+      | selectattr('value.nvidia', 'defined')
+      | selectattr('value.nvidia')
+      | list | length
+    ) > 0
+  }}
+
+lxc_gpu_features_service_vmids: >-
+  {{
+    lxc_gpu_features_service_vmids_from_tofu
+    | default(hostvars[inventory_hostname].lxc_gpu_features_service_vmids_from_tofu | default({}), true)
+  }}

@@ -1,0 +1,273 @@
+---
+- name: Require an explicit target and an independent controller
+  ansible.builtin.assert:
+    that:
+      - idrac_power_bmc_host | default('', true) | trim | length > 0
+      - idrac_power_bmc_host is match('^[A-Za-z0-9:][A-Za-z0-9:._-]*$')
+      - idrac_power_controller | default('', true) | trim | length > 0
+      - idrac_power_controller | trim | lower != inventory_hostname | lower
+      - idrac_power_controller | trim | lower != proxmox_node_name | default(inventory_hostname) | lower
+      - idrac_power_action in ['on', 'off', 'status']
+      - idrac_power_restore_policy in ['', 'always-on', 'always-off', 'previous']
+      - idrac_power_boot_timeout | int > 0
+      - idrac_power_off_retries | int > 0
+  when:
+    - idrac_power_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+    - idrac_power_action != 'status' or idrac_power_restore_policy != '' or idrac_power_bmc_host is defined
+  tags: [idrac_power]
+
+- name: Require IPMI credentials
+  ansible.builtin.assert:
+    that:
+      - idrac_power_username | default('', true) | trim | length > 0
+      - idrac_power_password | default('', true) | trim | length > 0
+  no_log: true
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+  tags: [idrac_power]
+
+- name: Ensure ipmitool is installed on the controller
+  ansible.builtin.apt:
+    name: ipmitool
+    state: present
+    update_cache: true
+  delegate_to: "{{ idrac_power_controller }}"
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - idrac_power
+
+- name: Query current chassis power status
+  ansible.builtin.command:
+    cmd: >-
+      ipmitool -I lanplus -H {{ idrac_power_bmc_host }}
+      -U {{ idrac_power_username }} -E
+      chassis power status
+  environment:
+    IPMI_PASSWORD: "{{ idrac_power_password }}"
+  delegate_to: "{{ idrac_power_controller }}"
+  register: idrac_power_status
+  changed_when: false
+  # Read-only; a check run needs the live chassis state to preview power actions.
+  check_mode: false
+  no_log: true
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - idrac_power
+
+- name: Report current chassis power status
+  ansible.builtin.debug:
+    msg: "{{ idrac_power_status.stdout }}"
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - idrac_power
+
+# Read-only fault evidence for status runs: chassis fault flags and last power
+# event, plus the newest system event log entries.
+- name: Query chassis faults and recent BMC events
+  ansible.builtin.command:
+    cmd: >-
+      ipmitool -I lanplus -H {{ idrac_power_bmc_host }}
+      -U {{ idrac_power_username }} -E
+      {{ item }}
+  environment:
+    IPMI_PASSWORD: "{{ idrac_power_password }}"
+  loop:
+    - chassis status
+    - sel elist last 40
+  delegate_to: "{{ idrac_power_controller }}"
+  register: idrac_power_diagnostics
+  changed_when: false
+  check_mode: false
+  no_log: true
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+    - idrac_power_action == 'status'
+  tags:
+    - idrac_power
+
+- name: Report chassis faults and recent BMC events
+  ansible.builtin.debug:
+    msg: "{{ idrac_power_diagnostics.results | map(attribute='stdout_lines') | list }}"
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+    - idrac_power_action == 'status'
+  tags:
+    - idrac_power
+
+# ipmitool prints "Chassis Power is on" / "Chassis Power is off".
+- name: Power on the target (only if currently off)
+  ansible.builtin.command:
+    cmd: >-
+      ipmitool -I lanplus -H {{ idrac_power_bmc_host }}
+      -U {{ idrac_power_username }} -E
+      chassis power on
+  environment:
+    IPMI_PASSWORD: "{{ idrac_power_password }}"
+  delegate_to: "{{ idrac_power_controller }}"
+  changed_when: true
+  no_log: true
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+    - idrac_power_action == 'on'
+    - not ansible_check_mode
+    - "'is on' not in (idrac_power_status.stdout | default(''))"
+  tags:
+    - idrac_power
+
+- name: Wait for the target to become reachable over SSH
+  ansible.builtin.wait_for_connection:
+    timeout: "{{ idrac_power_boot_timeout | int }}"
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+    - idrac_power_action == 'on'
+    - not ansible_check_mode
+  tags:
+    - idrac_power
+
+- name: Power off the target gracefully (ACPI soft, only if currently on)
+  ansible.builtin.command:
+    cmd: >-
+      ipmitool -I lanplus -H {{ idrac_power_bmc_host }}
+      -U {{ idrac_power_username }} -E
+      chassis power soft
+  environment:
+    IPMI_PASSWORD: "{{ idrac_power_password }}"
+  delegate_to: "{{ idrac_power_controller }}"
+  changed_when: true
+  no_log: true
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+    - idrac_power_action == 'off'
+    - not ansible_check_mode
+    - "'is off' not in (idrac_power_status.stdout | default(''))"
+  tags:
+    - idrac_power
+
+- name: Wait for the graceful power-off to complete
+  ansible.builtin.command:
+    cmd: >-
+      ipmitool -I lanplus -H {{ idrac_power_bmc_host }}
+      -U {{ idrac_power_username }} -E
+      chassis power status
+  environment:
+    IPMI_PASSWORD: "{{ idrac_power_password }}"
+  delegate_to: "{{ idrac_power_controller }}"
+  register: idrac_power_off_check
+  until: "'is off' in (idrac_power_off_check.stdout | default(''))"
+  retries: "{{ idrac_power_off_retries | int }}"
+  delay: 10
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+    - idrac_power_action == 'off'
+    - not ansible_check_mode
+  tags:
+    - idrac_power
+
+- name: Report final chassis power status
+  ansible.builtin.debug:
+    msg: "{{ idrac_power_off_check.stdout }}"
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+    - idrac_power_action == 'off'
+    - not ansible_check_mode
+  tags:
+    - idrac_power
+
+- name: Fail when graceful power-off does not complete
+  ansible.builtin.fail:
+    msg: >-
+      Chassis did not reach power off after {{ idrac_power_off_retries | int }}
+      status checks; last result:
+      {{ idrac_power_off_check.stdout | default('no status output') }}.
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+    - idrac_power_action == 'off'
+    - not ansible_check_mode
+    - idrac_power_off_fail_on_timeout | bool
+    - "'is off' not in (idrac_power_off_check.stdout | default(''))"
+  tags:
+    - idrac_power
+
+- name: Query the chassis power restore policy
+  ansible.builtin.command:
+    cmd: >-
+      ipmitool -I lanplus -H {{ idrac_power_bmc_host }}
+      -U {{ idrac_power_username }} -E
+      chassis status
+  environment:
+    IPMI_PASSWORD: "{{ idrac_power_password }}"
+  delegate_to: "{{ idrac_power_controller }}"
+  register: idrac_power_chassis_status
+  changed_when: false
+  # Read-only; a check run needs the live chassis policy to preview its reconciliation.
+  check_mode: false
+  no_log: true
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - idrac_power_restore_policy | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - idrac_power
+
+# `chassis status` prints e.g. "Power Restore Policy : always-on"; the spacing
+# around the colon varies by BMC generation, hence the regex rather than a
+# substring match. The whole line is matched and then split on the colon
+# rather than captured with a group: a policy value carries no colon of its
+# own, and this form reads the same wherever it is evaluated.
+- name: Set the chassis power restore policy
+  ansible.builtin.command:
+    cmd: >-
+      ipmitool -I lanplus -H {{ idrac_power_bmc_host }}
+      -U {{ idrac_power_username }} -E
+      chassis policy {{ idrac_power_restore_policy }}
+  environment:
+    IPMI_PASSWORD: "{{ idrac_power_password }}"
+  delegate_to: "{{ idrac_power_controller }}"
+  changed_when: true
+  no_log: true
+  when:
+    - idrac_power_enabled | bool
+    - idrac_power_bmc_host | default('') | length > 0
+    - idrac_power_restore_policy | default('') | length > 0
+    - ansible_virtualization_type | default('') != 'docker'
+    - not ansible_check_mode
+    - idrac_power_restore_policy != idrac_power_current_policy
+  vars:
+    idrac_power_current_policy: >-
+      {{ (idrac_power_chassis_status.stdout | default('', true)
+          | regex_search('Power Restore Policy\s*:\s*\S+') | default('', true))
+         .split(':') | last | trim }}
+  tags:
+    - idrac_power

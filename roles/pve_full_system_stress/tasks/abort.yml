@@ -1,0 +1,26 @@
+---
+- name: Stop every timer or stage already scheduled for this run
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -u
+      for stage in {{ pve_full_system_stress_stage_order | join(' ') }}; do
+        unit="pve-full-system-stress-{{ pve_full_system_stress_run_id }}-${stage}"
+        systemctl stop "${unit}.timer" "${unit}.service" >/dev/null 2>&1 || true
+      done
+      rm -f -- \
+        {{ pve_full_system_stress_stage_script_path | quote }} \
+        {{ pve_full_system_stress_guard_script_path | quote }}
+      logger -t pve-full-system-stress -p daemon.err -- \
+        "pve_full_system_stress run={{ pve_full_system_stress_run_id }}" \
+        "event=campaign_abort reason=start_dispatch_failed end_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      lock={{ pve_full_system_stress_active_path | quote }}
+      if [[ -r "$lock/run-id" && $(cat "$lock/run-id") == "{{ pve_full_system_stress_run_id }}" ]]; then
+        rm -f "$lock/run-id"
+        rmdir "$lock" 2>/dev/null || true
+      fi
+  changed_when: false
+
+- name: Stop after a failed stress run start
+  ansible.builtin.fail:
+    msg: The stress run could not be scheduled. Check the unit and lock state before retrying.

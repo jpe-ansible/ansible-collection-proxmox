@@ -1,0 +1,41 @@
+---
+- name: Verify Docker guest selection and inventory separation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_virtualization_type: docker
+    containers_from_tofu:
+      web: {vmid: 101, tags: [docker]}
+      missing: {tags: [docker]}
+      plain: {vmid: 104, tags: [other]}
+    apps_containers_from_inventory:
+      apps/example: {vmid: 102, tags: [docker]}
+      apps/plain: {vmid: 103}
+  tasks:
+    - name: Select guests without accessing pct
+      ansible.builtin.include_role:
+        name: docker_lxc_features
+
+    - name: Verify only tagged IDs from both sources are selected
+      ansible.builtin.assert:
+        that:
+          - "docker_lxc_features_service_vmids == {'web': '101', 'apps/example': '102'}"
+          - docker_lxc_features_pct_list is skipped
+
+    - name: Try to shadow an application guest
+      vars:
+        containers_from_tofu:
+          apps/example: {vmid: 105, tags: [docker]}
+      block:
+        - name: Supply the reserved prefix in the service map
+          ansible.builtin.include_role:
+            name: docker_lxc_features
+
+        - name: Fail when the collision is accepted
+          ansible.builtin.fail:
+            msg: Application inventory was shadowed
+      rescue:
+        - name: Require the inventory prefix guard
+          ansible.builtin.assert:
+            that: "'must not start with apps/' in ansible_failed_result.msg"

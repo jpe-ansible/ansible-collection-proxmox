@@ -1,0 +1,73 @@
+---
+- name: Assert a watchdog module was resolved
+  ansible.builtin.assert:
+    that:
+      - node_watchdog_module | trim | length > 0
+    fail_msg: >-
+      node_watchdog_module resolved empty. Set node_watchdog_hardware, or add
+      this host's hardware class to node_watchdog_module_map.
+    quiet: true
+
+- name: Warn when falling back to the software watchdog
+  ansible.builtin.debug:
+    msg: >-
+      Hardware class '{{ node_watchdog_hardware | default('') }}' is not in
+      node_watchdog_module_map, so this host falls back to softdog. softdog is a
+      kernel timer and cannot fire when the kernel itself has stopped - the case
+      a watchdog is most wanted for. Add the class to the map to fix this.
+  when: node_watchdog_module == 'softdog'
+
+# --- Layer 1: hardware watchdog ----------------------------------------------
+
+- name: Load the watchdog module now
+  community.general.modprobe:
+    name: "{{ node_watchdog_module }}"
+    state: present
+  register: node_watchdog_modprobe
+  failed_when: false
+
+- name: Report an unavailable watchdog module
+  ansible.builtin.debug:
+    msg: >-
+      Module '{{ node_watchdog_module }}' would not load on this host
+      ({{ node_watchdog_modprobe.msg | default('no detail') }}). The device is absent or
+      disabled in firmware; no hardware watchdog is available here.
+  when: node_watchdog_modprobe.failed | default(false) or node_watchdog_modprobe.rc | default(0) != 0
+
+- name: Persist the watchdog module across reboots
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/node-watchdog.conf
+    content: |
+      # Ansible managed - node_watchdog role
+      {{ node_watchdog_module }}
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Point pve-ha-manager's watchdog-mux at the hardware device
+  ansible.builtin.lineinfile:
+    path: /etc/default/pve-ha-manager
+    regexp: '^\s*#?\s*WATCHDOG_MODULE='
+    line: "WATCHDOG_MODULE={{ node_watchdog_module }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  # Deliberately notifies a reporting handler, NOT a watchdog-mux restart. See
+  # handlers/main.yml: restarting watchdog-mux on a node with active HA resets
+  # the node this role exists to protect.
+  notify: Report watchdog module change
+
+# The watchdog package conflicts with the HA manager.
+- name: Detect pve-ha-manager, which conflicts with the watchdog package
+  ansible.builtin.command:
+    cmd: dpkg-query -W -f='${Status}' pve-ha-manager
+    expand_argument_vars: false
+  register: node_watchdog_ha_manager
+  changed_when: false
+  # Read-only; a check run needs package state to preview watchdog installation.
+  check_mode: false
+  failed_when: node_watchdog_ha_manager.rc not in [0, 1]
+
+- name: Manage the daemon only on compatible systems
+  ansible.builtin.import_tasks: daemon.yml

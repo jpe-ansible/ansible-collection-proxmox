@@ -1,0 +1,66 @@
+---
+driver:
+  name: docker
+
+platforms:
+  - name: proxmox-lxc-gpu-features-test
+    # renovate: datasource=docker depName=mirror.gcr.io/library/debian
+    image: "${MOLECULE_IMAGE:-mirror.gcr.io/library/debian:stable-slim@sha256:09afc6087a444deec19abd798c3329eb75ced50e45e37455e4fe638ef4bc84db}"
+    pre_build_image: true
+    privileged: true
+    tmpfs:
+      - /run
+      - /tmp
+
+provisioner:
+  config_options:
+    defaults:
+      roles_path: ${MOLECULE_SCENARIO_DIRECTORY}/../../roles
+  inventory:
+    group_vars:
+      all:
+        lxc_gpu_features_test_service_vmids:
+          plain: 90101
+          selected: 90102
+          unselected: 90103
+        lxc_gpu_features_test_engine_vmids:
+          llama_cpp: 90104
+          vllm: 90105
+        lxc_gpu_features_test_nvidia_vmids:
+          selected: "{{ lxc_gpu_features_test_service_vmids['selected'] }}"
+          unselected: "{{ lxc_gpu_features_test_service_vmids['unselected'] }}"
+          llama_cpp: "{{ lxc_gpu_features_test_engine_vmids.llama_cpp }}"
+          vllm: "{{ lxc_gpu_features_test_engine_vmids.vllm }}"
+        containers_from_tofu:
+          plain:
+            node: fixture
+            ansible_pct_vmid: "{{ lxc_gpu_features_test_service_vmids['plain'] }}"
+            tags: []
+          selected:
+            node: fixture
+            ansible_pct_vmid: "{{ lxc_gpu_features_test_service_vmids['selected'] }}"
+            tags: [gpu-passthrough, nvidia-gpu]
+          unselected:
+            node: fixture
+            ansible_pct_vmid: "{{ lxc_gpu_features_test_service_vmids['unselected'] }}"
+            tags: [nvidia-gpu]
+          llama_cpp:
+            node: fixture
+            ansible_pct_vmid: "{{ lxc_gpu_features_test_engine_vmids.llama_cpp }}"
+            tags: [nvidia-gpu]
+          vllm:
+            node: fixture
+            ansible_pct_vmid: "{{ lxc_gpu_features_test_engine_vmids.vllm }}"
+            tags: [nvidia-gpu]
+        lxc_gpu_features_gpu_passthrough_vmids_from_tofu:
+          - "{{ lxc_gpu_features_test_service_vmids['selected'] | string }}"
+        lxc_gpu_features_test_legacy_vmids:
+          running: 90106
+          stopped: 90107
+
+        lxc_gpu_features_test_nvidia_majors: [195, 510]
+        lxc_gpu_features_test_nvidia_paths:
+          - /dev/nvidia0
+          - /dev/nvidiactl
+          - /dev/nvidia-uvm
+          - /dev/nvidia-uvm-tools

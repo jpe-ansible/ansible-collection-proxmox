@@ -1,0 +1,23 @@
+---
+- name: Converge
+  hosts: all
+  become: false
+  gather_facts: true
+
+  vars:
+    containers_from_tofu: "{{ docker_lxc_features_test_containers }}"
+    apps_containers_from_inventory: "{{ docker_lxc_features_test_apps_containers }}"
+
+  roles:
+    - role: docker_lxc_features
+
+  post_tasks:
+    # The map is the whole target set: configure_container runs once per entry.
+    - name: Assert the features target exactly the docker-tagged guests
+      ansible.builtin.assert:
+        that:
+          - >-
+            docker_lxc_features_service_vmids == {
+              'web': '90001', 'worker': '90002', 'batch': '90003',
+              'api': '90004', 'queue': '90005', 'analytics': '90006',
+              'apps/demo': '90101'}

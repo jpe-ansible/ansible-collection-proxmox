@@ -1,0 +1,65 @@
+---
+argument_specs:
+  main:
+    short_description: Restrict container GPU access to the published passthrough selection
+    description: Restrict container GPU access to the published passthrough selection.
+    options:
+      containers_from_tofu:
+        description: Container records with node, ansible_pct_vmid and tags.
+        type: dict
+        required: true
+      lxc_gpu_features_gpu_passthrough_vmids_from_tofu:
+        description: Exact IDs of the gpu-passthrough catalog entries.
+        type: list
+        elements: str
+        required: true
+      lxc_gpu_features_map:
+        description: Service keys mapped to dri, kfd and nvidia booleans.
+        type: dict
+        default: {}
+      lxc_gpu_features_service_vmids_from_tofu:
+        description: Service names mapped to container IDs.
+        type: dict
+        default: {}
+      lxc_gpu_features_service_vmids:
+        description: Service ID mapping resolved from the supplied inventory.
+        type: dict
+      lxc_gpu_features_nvidia_vmids_from_tofu:
+        description: NVIDIA service names mapped to IDs.
+        type: dict
+        default: {}
+      lxc_gpu_features_nvidia_guest_features:
+        description: Feature flags for NVIDIA guests.
+        type: dict
+        default: {dri: false, kfd: false, nvidia: true}
+      lxc_gpu_features_legacy_engine_vmids_from_tofu:
+        description: Previous engine guests to stop before passthrough.
+        type: dict
+        default: {}
+      lxc_gpu_features_engine_handoff_pre_stop:
+        description: Stop selected guests before changing the GPU selection.
+        type: bool
+        default: false
+      lxc_gpu_features_engine_handoff_vmids_from_tofu:
+        description: Candidates for explicit handoff.
+        type: dict
+        default: {}
+      lxc_gpu_features_dri_major:
+        description: DRI device major.
+        type: int
+        default: 226
+      lxc_gpu_features_kfd_major:
+        description: Compute device major.
+        type: int
+        default: 235
+      lxc_gpu_features_nvidia_device_root:
+        description: Device search directory.
+        type: path
+        default: /dev
+      lxc_gpu_features_nvidia_device_depth:
+        description: Maximum search depth.
+        type: int
+        default: 1
+      lxc_gpu_features_nvidia_requested:
+        description: Whether local selected guests require NVIDIA devices.
+        type: bool

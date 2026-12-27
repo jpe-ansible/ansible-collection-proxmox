@@ -1,0 +1,91 @@
+---
+- name: Set the liveness-daemon availability fact
+  ansible.builtin.set_fact:
+    node_watchdog_daemon_available: >-
+      {{ 'install ok installed' not in node_watchdog_ha_manager.stdout }}
+
+- name: Report that the liveness daemon cannot be installed here
+  ansible.builtin.debug:
+    msg: >-
+      The HA manager owns the watchdog device. Skipping the conflicting liveness daemon.
+  when: not (node_watchdog_daemon_available | bool)
+
+- name: Configure the liveness daemon
+  when:
+    - node_watchdog_enabled | bool
+    - node_watchdog_daemon_available | bool
+  block:
+    - name: Install the watchdog daemon
+      ansible.builtin.apt:
+        name: watchdog
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+        fail_on_autoremove: true
+        policy_rc_d: 101
+
+    - name: Install the hypervisor liveness test
+      ansible.builtin.template:
+        src: node_watchdog_test.j2
+        dest: "{{ node_watchdog_test_binary }}"
+        owner: root
+        group: root
+        mode: "0755"
+      when: node_watchdog_test_enabled
+
+    - name: Configure the watchdog daemon
+      ansible.builtin.template:
+        src: watchdog.conf.j2
+        dest: /etc/watchdog.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: "test -r %s"
+      notify: Restart watchdog
+
+    # The packaged unit assumes it owns a device. It does not here, so the
+    # drop-in removes the device assumption and keeps the daemon from exiting when
+    # /dev/watchdog is already claimed by watchdog-mux.
+    - name: Ensure the drop-in directory exists
+      ansible.builtin.file:
+        path: /etc/systemd/system/watchdog.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Keep the daemon off the watchdog device
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/watchdog.service.d/10-no-device.conf
+        content: |
+          # Ansible managed - node_watchdog role
+          #
+          # watchdog-mux (pve-ha-manager) owns /dev/watchdog. This daemon runs
+          # device-less and reboots the node itself when a check fails, so it must
+          # not be considered failed merely because the device is unavailable.
+          [Service]
+          ExecStartPre=
+          Restart=always
+          RestartSec=30
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd for watchdog
+        - Restart watchdog
+
+    - name: Arm or disarm the liveness daemon
+      ansible.builtin.systemd_service:
+        name: watchdog
+        enabled: "{{ node_watchdog_arm }}"
+        state: "{{ 'started' if node_watchdog_arm else 'stopped' }}"
+        daemon_reload: true
+
+    - name: Collect service facts for verification
+      ansible.builtin.service_facts:
+      when:
+        - node_watchdog_enabled
+        - node_watchdog_arm
+
+    - name: Check the armed service
+      ansible.builtin.import_tasks: verify.yml

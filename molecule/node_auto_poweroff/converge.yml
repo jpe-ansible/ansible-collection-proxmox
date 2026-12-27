@@ -1,0 +1,11 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  gather_facts: true
+
+  vars:
+    node_auto_poweroff_enabled: true
+
+  roles:
+    - role: node_auto_poweroff

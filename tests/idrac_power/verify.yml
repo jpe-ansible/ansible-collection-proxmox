@@ -1,0 +1,60 @@
+---
+- name: Verify controller, target and IPMI input guards
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    proxmox_node_name: alternate
+  tasks:
+    - name: Run with no BMC or action
+      ansible.builtin.include_role:
+        name: idrac_power
+        public: true
+
+    - name: Require inert status and no default restore change
+      ansible.builtin.assert:
+        that:
+          - idrac_power_status is skipped
+          - idrac_power_action == 'status'
+          - idrac_power_restore_policy == ''
+
+    - name: Select the first controller that is not the target under either name
+      ansible.builtin.assert:
+        that: idrac_power_controller == 'delegate'
+      vars:
+        idrac_power_node_names: [localhost, alternate, delegate]
+
+    - name: Reject invalid power requests before delegation
+      ansible.builtin.include_tasks: ../tasks/hardware_refusal.yml
+      vars:
+        test_role: idrac_power
+        idrac_power_action: "{{ test_case.action | default('on') }}"
+        idrac_power_controller: "{{ test_case.controller | default('delegate') }}"
+        idrac_power_bmc_host: "{{ test_case.endpoint | default('fixture') }}"
+        idrac_power_restore_policy: "{{ test_case.policy | default('') }}"
+        idrac_power_boot_timeout: "{{ test_case.timeout | default(720) }}"
+        idrac_power_off_retries: "{{ test_case.retries | default(60) }}"
+        idrac_power_username: "{{ test_case.user | default('user') }}"
+        idrac_power_password: "{{ test_case.value | default('sample') }}"
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+      loop:
+        - name: blank endpoint
+          endpoint: " "
+          refusal: &target Require an explicit target and an independent controller
+        - {name: restore without a target, action: status, endpoint: "", policy: previous, refusal: *target}
+        - {name: malformed endpoint, endpoint: "-option", refusal: *target}
+        - name: unsupported operation
+          action: reset
+          refusal: &spec Validating arguments against arg spec 'main' - Query chassis state and request guarded IPMI power changes
+        - {name: unsupported restore policy, policy: invalid, refusal: *spec}
+        - {name: missing controller, controller: "", refusal: *target}
+        - {name: inventory identity, controller: "{{ inventory_hostname }}", refusal: *target}
+        - {name: node identity, controller: "{{ proxmox_node_name }}", action: "off", refusal: *target}
+        - {name: zero boot timeout, timeout: 0, refusal: *target}
+        - {name: zero retry count, action: "off", retries: 0, refusal: *target}
+        - {name: missing user, user: "", refusal: Require IPMI credentials}
+        - {name: missing password, value: "", refusal: Require IPMI credentials}

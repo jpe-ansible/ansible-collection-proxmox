@@ -1,0 +1,108 @@
+---
+- name: Validate stress stage selection and durations
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Require explicit stress targets
+  ansible.builtin.assert:
+    that:
+      - pve_full_system_stress_rpool is match('^[A-Za-z][A-Za-z0-9_.:-]*$')
+      - pve_full_system_stress_stages | intersect(['gpu', 'combined']) | length == 0 or pve_full_system_stress_gpu_burn_dir is abs
+    fail_msg: Supply a ZFS pool and an absolute GPU Burn directory for GPU workloads.
+
+- name: Check required declared host tooling
+  ansible.builtin.command:
+    argv:
+      - "{{ item }}"
+      - --version
+  loop: "{{ pve_full_system_stress_stages | map('extract', pve_full_system_stress_stage_tools) | flatten | unique }}"
+  register: pve_full_system_stress_tool_checks
+  changed_when: false
+
+- name: Verify GPU Burn for the selected workloads
+  ansible.builtin.import_tasks: gpu_burn.yml
+
+- name: Generate a unique stress run id
+  ansible.builtin.command:
+    argv: [cat, /proc/sys/kernel/random/uuid]
+  register: pve_full_system_stress_id
+  changed_when: false
+  # Read-only; a check run needs a run id to preview the scheduled stage inputs.
+  check_mode: false
+
+- name: Record the stress run start time in UTC
+  ansible.builtin.command:
+    argv: [date, -u, +%Y-%m-%dT%H:%M:%SZ]
+  register: pve_full_system_stress_started_at
+  changed_when: false
+  # Read-only; a check run needs the start time to preview stage inputs.
+  check_mode: false
+
+- name: Record the run id and UTC start time
+  ansible.builtin.set_fact:
+    pve_full_system_stress_run_id: "{{ pve_full_system_stress_id.stdout | trim }}"
+    pve_full_system_stress_campaign_started_at: "{{ pve_full_system_stress_started_at.stdout | trim }}"
+    pve_full_system_stress_stage: memory
+
+- name: Detect whether the memory array supports ECC
+  ansible.builtin.include_tasks:
+    file: detect_memory_ecc.yml
+    apply:
+      tags:
+        - never
+        - pve_full_system_stress
+  tags:
+    - never
+    - pve_full_system_stress
+
+- name: Check for an existing campaign
+  ansible.builtin.import_tasks: active.yml
+
+- name: Verify initial stage safety guards
+  ansible.builtin.include_tasks:
+    file: preflight.yml
+    apply:
+      tags:
+        - never
+        - pve_full_system_stress
+  tags:
+    - never
+    - pve_full_system_stress
+
+- name: Reserve the campaign lock
+  ansible.builtin.import_tasks: lock.yml
+
+- name: Prepare the dedicated fio scratch dataset and run sequence
+  block:
+    - name: Install the detached stage supervisor
+      ansible.builtin.copy:
+        src: pve_full_system_stress_stage.sh
+        dest: "{{ pve_full_system_stress_stage_script_path }}"
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Install the stage guard library
+      ansible.builtin.copy:
+        src: pve_full_system_stress_guards.sh
+        dest: "{{ pve_full_system_stress_guard_script_path }}"
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Prepare the storage stage
+      ansible.builtin.import_tasks: scratch.yml
+
+    - name: Schedule the detached stress stages
+      ansible.builtin.include_tasks:
+        file: schedule_stages.yml
+        apply:
+          tags:
+            - never
+            - pve_full_system_stress
+      tags:
+        - never
+        - pve_full_system_stress
+
+  rescue:
+    - name: Cancel the campaign after a dispatch failure
+      ansible.builtin.import_tasks: abort.yml

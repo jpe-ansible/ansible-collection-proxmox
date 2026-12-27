@@ -1,0 +1,9 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Scheduled IPMI power-on of {{ item.name }}
+Documentation=ansible role node_scheduled_wake
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/node-scheduled-wake/{{ item.name }}.env
+ExecStart=/usr/bin/ipmitool -I lanplus -H {{ item.bmc_host }} -U {{ node_scheduled_wake_bmc_username }} -E chassis power on

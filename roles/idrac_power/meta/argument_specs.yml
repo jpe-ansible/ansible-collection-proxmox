@@ -1,0 +1,64 @@
+---
+argument_specs:
+  main:
+    short_description: Query chassis state and request guarded IPMI power changes
+    description: Delegate IPMI operations to a separate controller and wait for the requested power state.
+    options:
+      idrac_power_enabled:
+        description: Enable IPMI tasks outside Docker.
+        type: bool
+        default: true
+      idrac_power_autocycle:
+        description: Allow the caller to include this role in an automatic power cycle.
+        type: bool
+        default: true
+      idrac_power_action:
+        description: Operation to request on the target chassis.
+        type: str
+        default: status
+        choices: [status, "on", "off"]
+      idrac_power_node_names:
+        description: Names of all nodes, from which the role picks a controller.
+        type: list
+        elements: str
+        default: []
+      idrac_power_controller:
+        description: Inventory identity for delegation, otherwise the first entry of idrac_power_node_names that is not the target.
+        type: str
+      idrac_power_bmc_host:
+        description: BMC endpoint required for power actions and restore policy changes.
+        type: str
+      idrac_power_boot_timeout:
+        description: Seconds to wait for connectivity after power-on.
+        type: int
+        default: 720
+      idrac_power_off_retries:
+        description: Graceful shutdown polling retries at ten-second intervals.
+        type: int
+        default: 60
+      idrac_power_off_fail_on_timeout:
+        description: Fail if the target is still on after polling.
+        type: bool
+        default: true
+      idrac_power_username:
+        description: IPMI user, defaults to idrac_admin_username.
+        type: str
+      idrac_power_password:
+        description: IPMI password, defaults to idrac_admin_password.
+        type: str
+        no_log: true
+      idrac_power_restore_policy:
+        description: AC recovery policy. An empty string leaves the policy unchanged.
+        type: str
+        default: ""
+        choices: ["", always-on, always-off, previous]
+      proxmox_node_name:
+        description: Alternate identity of the target excluded from controller selection.
+        type: str
+      idrac_admin_username:
+        description: Default IPMI account name.
+        type: str
+      idrac_admin_password:
+        description: Default IPMI password.
+        type: str
+        no_log: true

@@ -1,0 +1,175 @@
+---
+- name: Verify campaign exclusion, preflight checks and scratch protection
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    test_role: pve_full_system_stress
+    pve_full_system_stress_stage: storage
+    pve_full_system_stress_stages: [storage]
+    pve_full_system_stress_run_id: fixture
+    pve_full_system_stress_campaign_started_at: now
+    pve_full_system_stress_memory_ecc: false
+    pve_full_system_stress_rpool: fixture
+    pve_full_system_stress_active_path: "{{ test_bin.path }}/lock"
+    pve_full_system_stress_stage_script_path: "{{ test_bin.path }}/stage"
+    pve_full_system_stress_guard_script_path: "{{ test_bin.path }}/guards"
+    lxc_gpu_features_nvidia_vmids_from_tofu: "{{ test_case.guests | default({'example': 101}) }}"
+  tasks:
+    - name: Allocate an isolated command directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Exercise safety checks without accessing hardware
+      environment:
+        PATH: "{{ test_bin.path }}:{{ lookup('ansible.builtin.env', 'PATH') }}"
+        EVENTS: "{{ test_bin.path }}/events"
+        CONDITION: "{{ test_case.condition | default('clear') }}"
+      block:
+        - name: Stub every hardware and service command
+          ansible.builtin.include_tasks: ../tasks/stand_ins.yml
+          vars:
+            test_commands:
+              logger: 'echo "$*" >> "$EVENTS"'
+              systemctl: |
+                if [ "$CONDITION" = active ]; then echo active.service; fi
+                if [ "$1" = stop ]; then echo "$*" >> "$EVENTS"; fi
+              pct: |
+                case "$1:$CONDITION" in
+                  list:*) echo '101 running fixture' ;;
+                  exec:serving) echo 'llama.service loaded active running' ;;
+                esac
+              zpool: |
+                case "$1:$CONDITION" in
+                  list:degraded) echo DEGRADED ;;
+                  list:unavailable) exit 1 ;;
+                  list:*) echo ONLINE ;;
+                  status:empty) exit 0 ;;
+                  status:*) echo /dev/fixture ;;
+                esac
+              lsblk: ":"
+              nvme: |
+                if [ "$CONDITION" = warning ]; then echo 'critical_warning: 0x01'; else echo 'critical_warning: 0x00'; fi
+                if [ "$CONDITION" != missing ]; then echo 'temperature: 30 C'; fi
+              journalctl: |
+                case "$CONDITION" in
+                  mce) echo 'machine check' ;;
+                  xid) echo 'Xid 1' ;;
+                  journal) exit 1 ;;
+                esac
+              zfs: |
+                [ "$1" = get ] || exit 1
+                case "$5:$CONDITION" in
+                  mountpoint:unmounted) echo - ;;
+                  mountpoint:*) echo /fixture ;;
+                  available:full) echo 4096 ;;
+                  available:*) echo 8192 ;;
+                esac
+              findmnt: 'if [ "$CONDITION" = mismatch ]; then echo other; else echo fixture/ansible-proxmox-stress; fi'
+              numfmt: 'case "$2" in 4K) echo 4096 ;; 1K) echo 1024 ;; *) exit 1 ;; esac'
+
+        - name: Refuse unsafe campaign and disk conditions
+          ansible.builtin.include_tasks: ../tasks/hardware_refusal.yml
+          vars:
+            test_entry: "{{ test_case.entry | default('preflight') }}"
+            pve_full_system_stress_active_path: "{{ test_bin.path ~ ('/unused' if test_case.condition == 'active' else '') }}"
+            pve_full_system_stress_fio_size: "{{ test_case.size | default('4K') }}"
+            pve_full_system_stress_scratch_dataset: "{{ test_case.dataset | default('fixture/ansible-proxmox-stress') }}"
+          loop_control:
+            loop_var: test_case
+            label: "{{ test_case.name }}"
+          loop:
+            - {name: existing lock, entry: active, condition: lock, refusal: &active Refuse to start while another campaign is active}
+            - {name: active units, entry: active, condition: active, refusal: *active}
+            - {name: concurrent acquisition, entry: lock, condition: lock, refusal: Acquire the campaign lock atomically}
+            - {name: no GPU map, guests: {}, condition: empty, refusal: &guests Require the published GPU guest map to be available}
+            - {name: blank GPU identity, guests: {example: ""}, condition: clear, refusal: *guests}
+            - {name: active guest, condition: serving, refusal: Refuse the stage while an LLM serving unit is active}
+            - {name: degraded pool, condition: degraded, refusal: &pool Refuse stress when rpool is not online}
+            - {name: inaccessible pool, condition: unavailable, refusal: *pool}
+            - name: critical disk warning
+              condition: warning
+              refusal: &nvme Record current NVMe temperature and refuse active critical warnings
+            - {name: absent disk readings, condition: missing, refusal: *nvme}
+            - {name: no pool devices, condition: empty, refusal: *nvme}
+            - name: machine check
+              condition: mce
+              refusal: &kernel "Refuse the stage after an MCE, Xid, or kernel hardware error in this campaign"
+            - {name: GPU error, condition: xid, refusal: *kernel}
+            - {name: unavailable journal, condition: journal, refusal: *kernel}
+            - name: unrelated dataset
+              condition: clear
+              dataset: fixture/other
+              entry: scratch
+              refusal: Require the exact dedicated fio dataset before any create
+            - name: unmounted dataset
+              condition: unmounted
+              entry: scratch
+              refusal: &mount Require the fio target to be mounted from the dedicated dataset
+            - {name: wrong source, condition: mismatch, entry: scratch, refusal: *mount}
+            - name: invalid size
+              condition: clear
+              entry: scratch
+              size: invalid
+              refusal: &space Require fio to leave ten percent of available capacity free
+            - {name: below block size, condition: clear, size: 1K, entry: scratch, refusal: *space}
+            - {name: insufficient free space, condition: full, entry: scratch, refusal: *space}
+
+        - name: Require healthy readings to clear preflight
+          ansible.builtin.include_role:
+            name: pve_full_system_stress
+            tasks_from: preflight
+
+        - name: Require a small file to fit in the dedicated dataset
+          ansible.builtin.include_role:
+            name: pve_full_system_stress
+            tasks_from: scratch
+          vars:
+            pve_full_system_stress_fio_size: 4K
+
+        - name: Reserve a disposable campaign lock
+          ansible.builtin.include_role:
+            name: pve_full_system_stress
+            tasks_from: lock
+
+        - name: Create disposable supervisor files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: touch
+            mode: "0700"
+          loop:
+            - "{{ pve_full_system_stress_stage_script_path }}"
+            - "{{ pve_full_system_stress_guard_script_path }}"
+
+        - name: Exercise the failed dispatch cleanup
+          ansible.builtin.include_tasks: ../tasks/hardware_refusal.yml
+          vars:
+            test_entry: abort
+            test_case:
+              name: failed dispatch
+              refusal: Stop after a failed stress run start
+
+        - name: Verify specific abort reasons, campaign cleanup and the safe scratch path
+          ansible.builtin.assert:
+            that:
+              - "'reason=invalid_fio_size' in test_events"
+              - "'reason=fio_size_below_block_size' in test_events"
+              - "'reason=insufficient_scratch_space' in test_events"
+              - "test_events.count('reason=existing_kernel_hardware_error') == 2"
+              - "test_events.count('reason=run_active') == 3"
+              - "test_events.count('stop pve-full-system-stress-fixture-') == 5"
+              - "'reason=start_dispatch_failed' in test_events"
+              - pve_full_system_stress_active_path is not exists
+              - pve_full_system_stress_stage_script_path is not exists
+              - pve_full_system_stress_guard_script_path is not exists
+              - pve_full_system_stress_scratch_file == '/fixture/fio-fixture.dat'
+          vars:
+            test_events: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/events') }}"
+      always:
+        - name: Remove the temporary commands and events
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent

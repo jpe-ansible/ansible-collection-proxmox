@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.lxc_features - configure nesting features on selected local containers.

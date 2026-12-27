@@ -1,0 +1,9 @@
+---
+lxc_features_service_vmids_from_tofu: {}
+
+lxc_features_desired_tokens:
+  - nesting=1
+  - keyctl=1
+  - fuse=1
+
+lxc_features_desired_features: "{{ lxc_features_desired_tokens | join(',') }}"

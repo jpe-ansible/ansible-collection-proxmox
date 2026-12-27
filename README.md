@@ -10,6 +10,12 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [nvidia_driver](roles/nvidia_driver/README.md) | Installs one exact version of the NVIDIA open driver |
 | [hardware_facts](roles/hardware_facts/README.md) | Reports the board, CPU, memory, PCI, drives and power supplies of a node |
 | [pve_disk_inventory](roles/pve_disk_inventory/README.md) | Reads physical drives and optionally publishes a combined inventory |
+| [pve_full_system_stress](roles/pve_full_system_stress/README.md) | Run bounded stress stages with hardware and workload guards |
+| [fan_control](roles/fan_control/README.md) | Configure CoolerControl profiles and boot activation |
+| [node_watchdog](roles/node_watchdog/README.md) | Configure watchdog providers and verify armed liveness checks |
+| [idrac_power](roles/idrac_power/README.md) | Query chassis state and request guarded IPMI power changes |
+| [node_scheduled_wake](roles/node_scheduled_wake/README.md) | Schedule IPMI wake timers for explicit targets |
+| [node_auto_poweroff](roles/node_auto_poweroff/README.md) | Schedule graceful shutdown with a local systemd timer |
 | [protected_pct_set](roles/protected_pct_set/README.md) | Runs one `pct set` and keeps the protection of the container |
 | [container_start](roles/container_start/README.md) | Start approved LXC services on their live nodes |
 | [guest_power](roles/guest_power/README.md) | Control power for one guest or a selected node |
@@ -34,7 +40,7 @@ collections:
     version: v0.1.0
 ```
 
-It needs `community.general`, see [requirements.yml](requirements.yml).
+It needs `community.general` and `community.hashi_vault`, see [requirements.yml](requirements.yml).
 
 Or build and install from a local checkout:
 

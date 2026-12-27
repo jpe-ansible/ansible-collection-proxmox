@@ -1,0 +1,93 @@
+---
+argument_specs:
+  main:
+    short_description: Configure watchdog providers and verify armed liveness checks
+    description: Select a watchdog kernel module and manage a device-free liveness daemon where compatible.
+    options:
+      node_watchdog_enabled:
+        description: Opt in to configuring the watchdog and managing the daemon.
+        type: bool
+        default: false
+      node_watchdog_arm:
+        description: Start the liveness daemon where available. Set false to stop it.
+        type: bool
+        default: true
+      node_watchdog_module_map:
+        description: Caller mapping of hardware classes to kernel modules.
+        type: dict
+        default: {}
+      node_watchdog_hardware:
+        description: Hardware class, defaults to the published class when available.
+        type: str
+      tofu_node_hardware:
+        description: Published hardware class used when no explicit class is given.
+        type: str
+      node_watchdog_module:
+        description: Kernel module override. An unmapped class selects softdog.
+        type: str
+      node_watchdog_timeout:
+        description: Retry timeout in seconds.
+        type: int
+        default: 60
+      node_watchdog_interval:
+        description: Interval between checks in seconds.
+        type: int
+        default: 10
+      node_watchdog_retries:
+        description: Compatibility input for the retry count. The daemon uses the retry timeout.
+        type: int
+        default: 3
+      node_watchdog_max_load_1:
+        description: One-minute load ceiling.
+        type: int
+        default: 48
+      node_watchdog_max_load_5:
+        description: Five-minute load ceiling.
+        type: int
+        default: 36
+      node_watchdog_max_load_15:
+        description: Fifteen-minute load ceiling.
+        type: int
+        default: 24
+      node_watchdog_min_memory:
+        description: Minimum free virtual memory in pages.
+        type: int
+        default: 8192
+      node_watchdog_file_checks:
+        description: Files to check for recent writes.
+        type: list
+        default: [{path: /var/log/syslog, max_age: 300}]
+        elements: dict
+        options:
+          path:
+            description: File to monitor.
+            type: path
+            required: true
+          max_age:
+            description: Maximum age of a write in seconds.
+            type: int
+      node_watchdog_file_max_age:
+        description: Default maximum age for entries without a limit.
+        type: int
+        default: 300
+      node_watchdog_ping_targets:
+        description: Targets for network reachability checks.
+        type: list
+        default: []
+        elements: str
+      node_watchdog_test_enabled:
+        description: Install and run the hypervisor liveness test.
+        type: bool
+        default: true
+      node_watchdog_test_binary:
+        description: Installation path for the test.
+        type: path
+        default: /usr/local/sbin/pve-watchdog-test
+      node_watchdog_test_timeout:
+        description: Maximum test execution time in seconds.
+        type: int
+        default: 30
+      node_watchdog_test_check_pmxcfs:
+        description: Check cluster filesystem access and writability.
+        type: bool
+        default: true

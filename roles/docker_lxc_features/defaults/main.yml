@@ -1,0 +1,7 @@
+---
+docker_lxc_features_desired_tokens:
+  - nesting=1
+  - keyctl=1
+  - fuse=1
+
+docker_lxc_features_desired_features: "{{ docker_lxc_features_desired_tokens | join(',') }}"

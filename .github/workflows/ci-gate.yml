@@ -34,11 +34,11 @@ jobs:
     with:
       ansible_core_versions: '["stable-2.21", "stable-2.22"]'
       # Ansible is part of the runner image.
+      repository_test_requirements: requirements-ci.txt
       repository_test_command: |
-        ansible-galaxy collection install -r requirements.yml
         export ANSIBLE_ROLES_PATH="$PWD/roles"
         ansible-playbook -i localhost, tests/site.yml
-        python -m pip install --disable-pip-version-check -r requirements-ci.txt pytest
+        python -m pip install --disable-pip-version-check pytest
         python -m pytest -q tests
 
   gate:

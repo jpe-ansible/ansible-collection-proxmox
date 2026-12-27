@@ -1,0 +1,17 @@
+---
+- name: Exercise invalid selectors and failed resize
+  block:
+    - name: Run the mount role
+      ansible.builtin.include_role:
+        name: lxc_storage_mount_sizes
+      vars:
+        lxc_storage_mount_sizes_guest_keys: "{{ test_case.keys_to_check }}"
+        lxc_storage_mount_sizes_margin_bytes: "{{ test_case.margin | default(10737418240) }}"
+
+    - name: Reject an unexpected success
+      ansible.builtin.fail:
+        msg: Expected the mount role to refuse this request
+  rescue:
+    - name: Require the specific refusal
+      ansible.builtin.assert:
+        that: test_case.reason in ansible_failed_result.msg

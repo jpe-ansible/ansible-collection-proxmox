@@ -1,0 +1,83 @@
+---
+- name: Assert tag exclusions reach the reconcile command lines
+  ansible.builtin.assert:
+    that:
+      # A media-tagged guest absent from exclude_names is excluded. The
+      # guest that is both named and tagged appears once in the union.
+      - "'set /cluster/backup/fixture-tags-union' in pve_backup_jobs_commands"
+      - "'--exclude 4301,4302,4305,4306' in pve_backup_jobs_union_set"
+      - "'--exclude 4301,4302,4306' in pve_backup_jobs_tags_create"
+      # A job with no exclude_tags and no exclusions gets no --exclude.
+      - "'--exclude' not in pve_backup_jobs_plain_create"
+      # The job that already matches is not touched.
+      - "'fixture-no-tags' not in pve_backup_jobs_commands"
+      # Exact tag match: shared-media-data does not match media. Untagged
+      # guests (container and VM) are not excluded.
+      - "'4303' not in pve_backup_jobs_commands"
+      - "'4304' not in pve_backup_jobs_commands"
+      - "'4307' not in pve_backup_jobs_commands"
+      # The backup server container is excluded on its own node by VMID,
+      # and the VM sharing its key is not.
+      - "'--exclude 4308' in pve_backup_jobs_backup_node_create"
+      - "'4309' not in pve_backup_jobs_commands"
+      # Nothing was removed.
+      - "'delete /cluster/backup' not in pve_backup_jobs_commands"
+    fail_msg: |
+      Tag exclusions were not reconciled as intended.
+      {{ pve_backup_jobs_commands }}
+    success_msg: "PASS: tag exclusions merge with name exclusions and match tags exactly"
+    quiet: false
+  vars:
+    pve_backup_jobs_commands: "{{ pve_backup_jobs_command_log.content | b64decode }}"
+    pve_backup_jobs_union_set: >-
+      {{ pve_backup_jobs_commands.splitlines()
+         | select('search', 'set /cluster/backup/fixture-tags-union')
+         | first | default('') }}
+    pve_backup_jobs_backup_node_create: >-
+      {{ pve_backup_jobs_commands.splitlines()
+         | select('search', 'fixture-backup-node-all')
+         | first | default('') }}
+    pve_backup_jobs_tags_create: >-
+      {{ pve_backup_jobs_commands.splitlines()
+         | select('search', 'create /cluster/backup --id fixture-tags-only')
+         | first | default('') }}
+    pve_backup_jobs_plain_create: >-
+      {{ pve_backup_jobs_commands.splitlines()
+         | select('search', 'create /cluster/backup --id fixture-no-exclusions')
+         | first | default('') }}
+
+- name: Assert tag selections reach the reconcile command lines
+  ansible.builtin.assert:
+    that:
+      # The tagged container and the tagged VM are selected, in one
+      # sorted vmid list, in stop mode as declared.
+      - "'--vmid 4310,4311 ' in pve_backup_jobs_selection_create"
+      - "'--exclude' not in pve_backup_jobs_selection_create"
+      - "'--mode stop' in pve_backup_jobs_selection_create"
+      # Guests without the tag are not selected: the sandbox-tagged
+      # container and the untagged VM are absent, the lookalike tag
+      # shared-media-data does not match backup-stop-mode, and the
+      # renumbered guest carries a different tag.
+      - "'4303' not in pve_backup_jobs_selection_create"
+      - "'4305' not in pve_backup_jobs_selection_create"
+      - "'4307' not in pve_backup_jobs_selection_create"
+      - "'4312' not in pve_backup_jobs_selection_create"
+      # The renumbered guest is still selected by tag: the job carries
+      # the current VMID, not the stale one it held before.
+      - "'--vmid 4312' in pve_backup_jobs_renumbered_set"
+      - "'4299' not in pve_backup_jobs_commands"
+    fail_msg: |
+      Tag selections were not reconciled as intended.
+      {{ pve_backup_jobs_commands }}
+    success_msg: "PASS: tag selection resolves guests to current VMIDs and matches tags exactly"
+    quiet: false
+  vars:
+    pve_backup_jobs_commands: "{{ pve_backup_jobs_command_log.content | b64decode }}"
+    pve_backup_jobs_selection_create: >-
+      {{ pve_backup_jobs_commands.splitlines()
+         | select('search', 'create /cluster/backup --id fixture-tags-select')
+         | first | default('') }}
+    pve_backup_jobs_renumbered_set: >-
+      {{ pve_backup_jobs_commands.splitlines()
+         | select('search', 'set /cluster/backup/fixture-tags-renumbered')
+         | first | default('') }}

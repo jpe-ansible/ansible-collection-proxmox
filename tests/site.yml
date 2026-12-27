@@ -20,6 +20,39 @@
 - name: Verify routine quorum headroom
   ansible.builtin.import_playbook: quorum_guard.yml
 
+- name: Verify pve_full_system_stress guards
+  ansible.builtin.import_playbook: pve_full_system_stress/guards.yml
+
+- name: Verify fan_control guards
+  ansible.builtin.import_playbook: fan_control.yml
+
+- name: Verify node_watchdog guards
+  ansible.builtin.import_playbook: node_watchdog.yml
+
+- name: Verify idrac_power guards
+  ansible.builtin.import_playbook: idrac_power/verify.yml
+
+- name: Verify node_scheduled_wake guards
+  ansible.builtin.import_playbook: node_scheduled_wake.yml
+
+- name: Verify node_auto_poweroff guards
+  ansible.builtin.import_playbook: node_auto_poweroff.yml
+
+- name: Verify local container nesting
+  ansible.builtin.import_playbook: lxc_features.yml
+
+- name: Verify Docker inventory separation
+  ansible.builtin.import_playbook: docker_lxc_features.yml
+
+- name: Verify container GPU admission
+  ansible.builtin.import_playbook: lxc_gpu_features/verify.yml
+
+- name: Verify media policies and access guards
+  ansible.builtin.import_playbook: media_lxc_features/verify.yml
+
+- name: Verify media mount reconciliation and ownership
+  ansible.builtin.import_playbook: media_lxc_features/verify_runtime.yml
+
 - name: Verify physical drive passthrough
   ansible.builtin.import_playbook: hba_storcli.yml
 

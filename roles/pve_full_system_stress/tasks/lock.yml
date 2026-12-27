@@ -1,0 +1,24 @@
+---
+- name: Acquire the campaign lock atomically
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      umask 077
+      lock={{ pve_full_system_stress_active_path | quote }}
+      if ! mkdir "$lock" 2>/dev/null; then
+        active_run=unknown
+        [[ ! -r "$lock/run-id" ]] || active_run=$(cat "$lock/run-id")
+        logger -t pve-full-system-stress -p daemon.err -- \
+          "pve_full_system_stress run={{ pve_full_system_stress_run_id }}" \
+          "event=run_refused reason=run_active active_run=${active_run}"
+        exit 1
+      fi
+      if ! printf '%s\n' "{{ pve_full_system_stress_run_id }}" > "$lock/run-id"; then
+        rmdir "$lock"
+        exit 1
+      fi
+      logger -t pve-full-system-stress -p daemon.info -- \
+        "pve_full_system_stress run={{ pve_full_system_stress_run_id }}" \
+        "event=run_guard decision=lock_acquired"
+  changed_when: true

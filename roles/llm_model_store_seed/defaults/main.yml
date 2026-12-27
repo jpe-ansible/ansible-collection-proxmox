@@ -1,0 +1,8 @@
+---
+llm_model_store_seed_timeout: 3600
+
+llm_model_store_seed_exclude_hostnames: []
+
+llm_model_store_seed_models_by_hostname: {}
+
+llm_model_store_seed_file_mode: "0644"

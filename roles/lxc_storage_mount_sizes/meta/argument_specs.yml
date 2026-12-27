@@ -1,0 +1,23 @@
+---
+argument_specs:
+  main:
+    short_description: Attach or grow declared storage mounts after checking live capacity
+    description: Attach or grow declared storage mounts after checking live capacity.
+    options:
+      lxc_storage_mount_sizes_guest_keys:
+        description: Only reconcile these container keys, or all declarations when empty.
+        type: list
+        elements: str
+        default: []
+      lxc_storage_mount_sizes_margin_bytes:
+        description: Free space that must remain after allocation or growth.
+        type: int
+        default: 10737418240
+      containers_from_tofu:
+        description: Records with ansible_pct_vmid and storage_mount_points.
+        type: dict
+        default: {}
+      proxmox_node_name:
+        description: Local node name used for live ownership and storage queries.
+        type: str
+        default: "{{ inventory_hostname }}"

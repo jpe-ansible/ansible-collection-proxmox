@@ -1,0 +1,30 @@
+---
+- name: Verify media policy selection and Docker isolation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_virtualization_type: docker
+  vars_files:
+    - policy.yml
+  tasks:
+    - name: Check selected service features
+      ansible.builtin.include_tasks: verify_policy.yml
+
+    - name: Verify invalid declarations never reach a write
+      ansible.builtin.include_tasks: refuse.yml
+      loop:
+        - {policy: {}, reason: service policy}
+        - {policy: {example: {}}, reason: mount list}
+        - {policy: {example: {mounts: [{src: /, dst: /data}]}}, reason: absolute bind paths}
+        - {policy: {example: {mounts: [{src: /srv/dir, dst: /../data}]}}, reason: absolute bind paths}
+        - {policy: {example: {mounts: [{src: /srv/dir, dst: /data, owner_uid: 0}]}}, reason: paired numeric IDs}
+        - {gid: 0, reason: valid GID}
+        - {dirs: [../outside], reason: relative directory names}
+        - {nfs: [{path: /srv/library, src: ""}], reason: NFS mount}
+        - {ids: {example: 0}, reason: distinct container IDs}
+        - ids: {example: 101, other: 101}
+          policy: {example: {mounts: []}, other: {mounts: []}}
+          reason: distinct container IDs
+      loop_control:
+        loop_var: rejected

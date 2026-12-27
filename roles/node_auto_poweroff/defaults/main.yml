@@ -1,0 +1,4 @@
+---
+node_auto_poweroff_enabled: false
+node_auto_poweroff_on_calendar: "*-*-* 22:00:00"
+node_auto_poweroff_randomized_delay_sec: 1800

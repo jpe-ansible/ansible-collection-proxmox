@@ -1,0 +1,4 @@
+---
+- name: Configure the watchdog on opted-in nodes
+  ansible.builtin.import_tasks: configure.yml
+  when: node_watchdog_enabled | bool
