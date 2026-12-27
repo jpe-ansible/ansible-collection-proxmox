@@ -1,0 +1,104 @@
+---
+argument_specs:
+  main:
+    short_description: Run bounded stress stages with hardware and workload guards
+    description: Schedule selected memory, CPU, storage, GPU and combined stages or report a previous run.
+    options:
+      pve_full_system_stress_mode:
+        description: Choose start or status when invoking the explicit stress tag.
+        type: str
+        default: start
+      pve_full_system_stress_run_id:
+        description: Run identifier returned by start and required by status.
+        type: str
+        default: ""
+      pve_full_system_stress_profile:
+        description: Duration profile used by the selected stages.
+        type: str
+        default: smoke
+      pve_full_system_stress_profiles:
+        description: Named sets of memory, cpu, storage, gpu and combined durations in minutes.
+        type: dict
+      pve_full_system_stress_memory_minutes:
+        description: Duration of the memory stage in minutes, from the selected profile by default.
+        type: int
+      pve_full_system_stress_cpu_minutes:
+        description: Duration of the cpu stage in minutes, from the selected profile by default.
+        type: int
+      pve_full_system_stress_storage_minutes:
+        description: Duration of the storage stage in minutes, from the selected profile by default.
+        type: int
+      pve_full_system_stress_gpu_minutes:
+        description: Duration of the gpu stage in minutes, from the selected profile by default.
+        type: int
+      pve_full_system_stress_combined_minutes:
+        description: Duration of the combined stage in minutes, from the selected profile by default.
+        type: int
+      pve_full_system_stress_fio_size:
+        description: Dedicated scratch-file size with an IEC unit suffix.
+        type: str
+        default: 1G
+      pve_full_system_stress_sample_seconds:
+        description: Seconds between guard samples, at least five.
+        type: int
+        default: 30
+      pve_full_system_stress_stage_transition_seconds:
+        description: Seconds between scheduled stages, at least five.
+        type: int
+        default: 10
+      pve_full_system_stress_workload_margin_seconds:
+        description: Positive shutdown allowance inside each stage limit.
+        type: int
+        default: 5
+      pve_full_system_stress_ue_count_files:
+        description: Glob for preflight uncorrected ECC counters.
+        type: str
+        default: "/sys/devices/system/edac/mc/*/ue_count"
+      pve_full_system_stress_rpool:
+        description: Explicit ZFS pool to check before starting.
+        type: str
+      pve_full_system_stress_scratch_dataset:
+        description: Dedicated fio dataset, always ansible-proxmox-stress beneath the selected pool.
+        type: str
+      pve_full_system_stress_active_path:
+        description: Campaign lock directory.
+        type: path
+        default: /run/pve-full-system-stress.active
+      pve_full_system_stress_stage_script_path:
+        description: Path to the detached supervisor.
+        type: path
+        default: /run/pve_full_system_stress_stage.sh
+      pve_full_system_stress_guard_script_path:
+        description: Path to the guard library.
+        type: path
+        default: /run/pve_full_system_stress_guards.sh
+      pve_full_system_stress_cpu_temp_limit_c:
+        description: CPU temperature cutoff in degrees Celsius, defaults to the critical die threshold or 90.
+        type: int
+      pve_full_system_stress_stage_order:
+        description: Canonical stage order.
+        type: list
+        default: [memory, cpu, storage, gpu, combined]
+        elements: str
+      pve_full_system_stress_stages:
+        description: Nonempty ordered subset to run or report, defaults to all stages.
+        type: list
+        elements: str
+      pve_full_system_stress_stage_tools:
+        description: Required command names by stage.
+        type: dict
+      pve_full_system_stress_gpu_burn_dir:
+        description: Directory containing gpu_burn for GPU or combined stages.
+        type: path
+      pve_full_system_stress_llm_unit_pattern:
+        description: Regular expression identifying active serving services that prevent stress.
+        type: str
+      pve_health_telemetry_temp_critical_die_c:
+        description: Optional critical CPU temperature inherited from health monitoring.
+        type: int
+      nvidia_driver_gpu_burn_dir:
+        description: Optional GPU Burn directory inherited from the driver role.
+        type: path
+      lxc_gpu_features_nvidia_vmids_from_tofu:
+        description: Published mapping of GPU container names to VMIDs required before dispatch.
+        type: dict

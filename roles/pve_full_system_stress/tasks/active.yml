@@ -1,0 +1,23 @@
+---
+- name: Refuse to start while another campaign is active
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      lock={{ pve_full_system_stress_active_path | quote }}
+      units=$(systemctl list-units --no-legend --no-pager \
+        --state=active,activating,deactivating 'pve-full-system-stress-*' || true)
+      if [[ -d "$lock" || -n "$units" ]]; then
+        active_run=unknown
+        [[ ! -r "$lock/run-id" ]] || active_run=$(cat "$lock/run-id")
+        logger -t pve-full-system-stress -p daemon.err -- \
+          "pve_full_system_stress run={{ pve_full_system_stress_run_id }}" \
+          "event=run_refused reason=run_active active_run=${active_run}" \
+          "active_units=${units//$'\n'/,}"
+        exit 1
+      fi
+      logger -t pve-full-system-stress -p daemon.info -- \
+        "pve_full_system_stress run={{ pve_full_system_stress_run_id }}" \
+        "event=run_guard decision=clear active_units=0 lock=absent"
+  register: pve_full_system_stress_active_guard
+  changed_when: false

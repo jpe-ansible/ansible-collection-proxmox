@@ -1,0 +1,17 @@
+---
+- name: Require the declared GPU Burn build
+  ansible.builtin.stat:
+    path: "{{ pve_full_system_stress_gpu_burn_dir }}/gpu_burn"
+  register: pve_full_system_stress_gpu_burn
+  when: pve_full_system_stress_stages | intersect(['gpu', 'combined']) | length > 0
+
+- name: Assert the declared GPU Burn executable is present
+  ansible.builtin.assert:
+    that:
+      - pve_full_system_stress_gpu_burn.stat.exists
+      - pve_full_system_stress_gpu_burn.stat.executable
+    fail_msg: >-
+      The declared GPU Burn executable is missing; converge the existing
+      nvidia_driver tooling before running this opt-in stress sequence.
+    quiet: true
+  when: pve_full_system_stress_stages | intersect(['gpu', 'combined']) | length > 0
