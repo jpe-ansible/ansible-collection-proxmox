@@ -22,3 +22,6 @@
 
 - name: Verify local container nesting
   ansible.builtin.import_playbook: lxc_features.yml
+
+- name: Verify Docker inventory separation
+  ansible.builtin.import_playbook: docker_lxc_features.yml

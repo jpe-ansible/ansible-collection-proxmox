@@ -1,0 +1,69 @@
+---
+platforms:
+  - name: proxmox-docker-lxc-features-test
+    # renovate: datasource=docker depName=mirror.gcr.io/library/debian
+    image: "${MOLECULE_IMAGE:-mirror.gcr.io/library/debian:stable-slim@sha256:09afc6087a444deec19abd798c3329eb75ced50e45e37455e4fe638ef4bc84db}"
+    pre_build_image: true
+    privileged: true
+    tmpfs:
+      - /run
+      - /tmp
+
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        docker_lxc_features_test_containers:
+          web:
+            vmid: 90001
+            tags:
+              - container
+              - docker
+              - compute
+          worker:
+            vmid: 90002
+            tags:
+              - container
+              - docker
+              - compute
+          batch:
+            vmid: 90003
+            tags:
+              - container
+              - docker
+              - compute
+          api:
+            vmid: 90004
+            tags:
+              - container
+              - docker
+              - compute
+          queue:
+            vmid: 90005
+            tags:
+              - container
+              - docker
+              - compute
+          analytics:
+            vmid: 90006
+            tags:
+              - container
+              - docker
+              - analytics
+          database:
+            vmid: 90007
+            tags:
+              - container
+              - database
+          untagged:
+            vmid: 90008
+        docker_lxc_features_test_apps_containers:
+          apps/demo:
+            vmid: 90101
+            tags:
+              - apps
+              - docker
+          apps/plain:
+            vmid: 90102
+            tags:
+              - apps
