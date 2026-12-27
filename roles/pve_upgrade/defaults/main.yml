@@ -1,0 +1,37 @@
+---
+# pve_upgrade role defaults
+
+# Reboot the node after the upgrade when packages changed — a new kernel only
+# takes effect after a reboot. Set false to upgrade now and reboot manually in
+# a chosen window.
+pve_upgrade_reboot: true
+
+# Optional Proxmox kernel to keep installed.
+pve_upgrade_kernel_version: null
+pve_upgrade_kernel_packages: >-
+  {{ ['proxmox-kernel-' ~ pve_upgrade_kernel_version ~ '-signed']
+     if pve_upgrade_kernel_version is not none else [] }}
+
+# Seconds to wait for the node to come back after the reboot.
+pve_upgrade_reboot_timeout: 600
+
+# Put the node into PVE HA maintenance mode before rebooting, so the CRM migrates
+# HA-managed guests to peers instead of letting them be hard-stopped by the
+# reboot. A no-op on a node that hosts no HA services or is not in a cluster.
+# Set false only when deliberately upgrading a node whose guests must not move.
+pve_upgrade_ha_drain: true
+
+# How long to wait for the CRM to finish moving guests off the node. The CRM
+# acts on its own cycle, so this is a poll, not a fixed sleep: 30 x 10s = 5
+# minutes, comfortably longer than a live migration of the guests here.
+pve_upgrade_ha_drain_retries: 30
+pve_upgrade_ha_drain_delay: 10
+
+# Do not upgrade or reboot a node while one of its vzdump jobs is active.
+# Poll once per minute and stop after this bounded wait budget.
+pve_upgrade_vzdump_wait_timeout_seconds: 10800
+pve_upgrade_vzdump_poll_interval_seconds: 60
+
+# This role runs the upgrade only. Repository normalization (keeping the node on
+# the no-subscription channel) is handled by the pve_repositories role, which
+# playbooks/upgrade.yml applies first.

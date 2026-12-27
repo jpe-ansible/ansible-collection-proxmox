@@ -1,0 +1,6 @@
+---
+pve_ha_manage_all: false
+
+pve_ha_pinned_max_relocate: 0
+
+pve_ha_home_rule_prefix: pve-ha-home

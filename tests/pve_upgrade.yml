@@ -1,0 +1,85 @@
+---
+- name: Verify CPU vendor and affinity decisions
+  ansible.builtin.import_playbook: pve_upgrade_cross_vendor/verify_plan.yml
+
+- name: Verify upgrade refusals with local commands
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    pve_upgrade_reboot_timeout: 1
+    pve_upgrade_pveversion_before: {stdout: "pve-manager/9.0"}
+    pve_upgrade_reboot_result: {rebooted: true}
+  tasks:
+    - name: Create the directory for upgrade stand-ins
+      ansible.builtin.tempfile:
+        state: directory
+      register: upgrade_bin
+
+    - name: Check the read-only upgrade entry points
+      environment:
+        PATH: "{{ upgrade_bin.path }}:/usr/bin:/bin"
+        UPGRADE_FIXTURE: "{{ upgrade_case.fixture | default('healthy') }}"
+      block:
+        - name: Supply local membership, backup, HA and version reports
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_bin: "{{ upgrade_bin }}"
+            test_commands:
+              readlink: echo /etc/pve/nodes/a
+              ha-manager: echo ready
+              pvecm: |
+                case "$UPGRADE_FIXTURE" in
+                  missing) printf 'Quorate: Yes\nHighest expected: 4\nTotal votes: 3\n' ;;
+                  blocked) printf 'Quorate: No\nHighest expected: 3\nTotal votes: 3\n' ;;
+                  unreadable) echo 'Quorate: Yes' ;;
+                  *) printf 'Quorate: Yes\nHighest expected: 3\nTotal votes: 3\n' ;;
+                esac
+              pvesh: |
+                case "$UPGRADE_FIXTURE" in
+                  busy) echo '[{"type":"vzdump"}]' ;;
+                  failure) exit 1 ;;
+                  fenced) echo '[{"status":"fencing"}]' ;;
+                  error) echo '[{"state":"error"}]' ;;
+                  *) echo '[]' ;;
+                esac
+              pveversion: |
+                case "$UPGRADE_FIXTURE" in
+                  major) echo pve-manager/10.0 ;;
+                  unknown) echo unknown ;;
+                  *) echo pve-manager/9.1 ;;
+                esac
+
+        - name: Reject unsafe inputs and live states
+          ansible.builtin.include_tasks: tasks/upgrade_refusal.yml
+          loop:
+            - {entry: refuse_gpu, fixture: gpu, guard: nvidia_driver_enabled}
+            - {entry: preflight, fixture: timeout, timeout: 0, guard: wait_timeout}
+            - {entry: preflight, fixture: interval, interval: 0, guard: poll_interval}
+            - {entry: preflight, fixture: budget, interval: 2, guard: poll_interval}
+            - {entry: preflight, fixture: drain, guard: ha_drain_retries}
+            - {entry: preflight, fixture: busy, guard: Active vzdump}
+            - {entry: preflight, fixture: failure, guard: Active vzdump}
+            - {entry: verify, fixture: missing, guard: pvecm}
+            - {entry: verify, fixture: blocked, guard: pvecm}
+            - {entry: verify, fixture: unreadable, guard: pvecm}
+            - {entry: verify, fixture: error, guard: pvesh}
+            - {entry: verify, fixture: fenced, guard: pvesh}
+            - {entry: verify, fixture: major, guard: major_before}
+            - {entry: verify, fixture: unknown, guard: major_before}
+          loop_control:
+            loop_var: upgrade_case
+
+        - name: Accept the healthy reports
+          ansible.builtin.include_role:
+            name: pve_upgrade
+            tasks_from: "{{ upgrade_entry }}"
+          loop: [refuse_gpu, preflight, verify]
+          loop_control:
+            loop_var: upgrade_entry
+      always:
+        - name: Remove the upgrade stand-ins
+          ansible.builtin.file:
+            path: "{{ upgrade_bin.path }}"
+            state: absent

@@ -1,0 +1,30 @@
+---
+pve_host_network_enforce: false
+
+# Bridge that must carry the host management address, untagged. Guests still
+# tag freely: the bridge stays VLAN-aware.
+pve_host_network_bridge: vmbr0
+
+# Stable physical uplink name. Inventory supplies its permanent MAC; the role
+# writes the matching systemd .link and bridge config together.
+pve_host_network_uplink: nic0
+pve_host_network_uplink_mac: ""
+
+pve_host_network_vlan_aware: true
+pve_host_network_vids: "2-4094"
+
+# Optional management address (CIDR) and gateway overrides. Empty values use
+# the current default-route interface address and gathered gateway facts.
+pve_host_network_address: ""
+pve_host_network_gateway: ""
+
+# Fail the play when drift is detected. Set false to warn instead.
+pve_host_network_fail_on_drift: true
+
+# Additional routed interfaces to render under /etc/network/interfaces.d.
+pve_host_network_extra_interfaces: []
+
+# Optional values for use in caller-defined extra interfaces.
+pve_host_network_corosync_link1_interface: ""
+pve_host_network_corosync_link1_address: ""
+pve_host_network_private_extra_interfaces: []

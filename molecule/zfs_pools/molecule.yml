@@ -15,4 +15,3 @@ platforms:
     privileged: true
     tmpfs:
       - /run
-      - /tmp

@@ -1,0 +1,64 @@
+---
+argument_specs:
+  main:
+    short_description: Create or join a Proxmox VE cluster
+    description: Check explicit membership, create on the primary or join a secondary, and verify quorum and votes on the primary.
+    options:
+      pve_cluster_enabled:
+        description: Explicitly authorize cluster formation or membership changes.
+        type: bool
+        default: false
+      pve_cluster_member_hosts:
+        description: Inventory names allowed to create or join the cluster.
+        type: list
+        elements: str
+        default: []
+      pve_cluster_primary_host:
+        description: Inventory member responsible for creating the cluster.
+        type: str
+        default: ""
+      pve_cluster_name:
+        description: Cluster name required on the primary.
+        type: str
+        default: ""
+      pve_cluster_role:
+        description: Membership action derived from the inventory name and declared primary.
+        type: str
+        choices: [primary, secondary]
+        default: "{{ (inventory_hostname == pve_cluster_primary_host) | ternary('primary', 'secondary') }}"
+      pve_cluster_link0:
+        description: First Corosync link address, taken from the member's connection address by default.
+        type: str
+        default: "{{ ansible_host | default('') }}"
+      pve_cluster_link1:
+        description: Optional second Corosync link address.
+        type: str
+        default: ""
+      pve_cluster_master_ip:
+        description: Primary address required for joins, taken from the primary's inventory connection address by default.
+        type: str
+        default: "{{ hostvars[pve_cluster_primary_host].ansible_host | default('') }}"
+      pve_cluster_fingerprint:
+        description: Verified primary certificate fingerprint required on joining nodes.
+        type: str
+        default: ""
+      pve_cluster_api_host:
+        description: Member API endpoint. Defaults to the member's connection address.
+        type: str
+      pve_cluster_api_user:
+        description: API user.
+        type: str
+        default: root@pam
+      pve_cluster_api_token_id:
+        description: API token identifier.
+        type: str
+        default: ""
+      pve_cluster_api_token_secret:
+        description: API token secret.
+        type: str
+        default: ""
+        no_log: true
+      pve_cluster_api_validate_certs:
+        description: Verify API certificates.
+        type: bool
+        default: true

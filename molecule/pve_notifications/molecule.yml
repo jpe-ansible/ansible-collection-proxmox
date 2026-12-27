@@ -10,7 +10,6 @@ platforms:
     privileged: true
     tmpfs:
       - /run
-      - /tmp
 
 provisioner:
   config_options:

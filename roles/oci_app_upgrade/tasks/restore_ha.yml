@@ -1,0 +1,25 @@
+---
+# Relocation admission reads live replicas before enabling HA.
+- name: Resolve the replication jobs from desired state on this node
+  ansible.builtin.include_role:
+    name: pve_ha
+    tasks_from: replication_jobs
+  when:
+    - pve_ha_enabled | default(false) | bool
+    - ansible_virtualization_type | default('') != 'docker'
+
+- name: Create or repair the replication jobs from desired state on this node
+  ansible.builtin.include_role:
+    name: pve_ha
+    tasks_from: replication_apply
+  when:
+    - pve_ha_enabled | default(false) | bool
+    - ansible_virtualization_type | default('') != 'docker'
+
+- name: Re-apply the tier-0 HA resources from desired state on the config host
+  ansible.builtin.include_role:
+    name: pve_ha
+    tasks_from: tier0_resources
+    apply:
+      delegate_to: "{{ pve_ha_config_host }}"
+  when: pve_ha_enabled | default(false) | bool

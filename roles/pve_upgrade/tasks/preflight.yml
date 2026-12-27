@@ -1,0 +1,98 @@
+---
+# The PVE node name is not always the inventory name or the FQDN, and the HA
+# status output is keyed by the PVE name. Read it from the symlink PVE itself
+# maintains rather than inferring it — an inferred name that does not match
+# makes every guard below silently false, which looks exactly like "this node
+# has no HA guests".
+- name: Resolve this node's PVE node name
+  ansible.builtin.command:
+    cmd: readlink -f /etc/pve/local
+  register: pve_upgrade_local_link
+  changed_when: false
+  check_mode: false
+  tags:
+    - pve_upgrade
+
+- name: Read HA status
+  ansible.builtin.command:
+    cmd: ha-manager status
+  register: pve_upgrade_ha_status
+  changed_when: false
+  check_mode: false
+  # A standalone node has no CRM and this exits non-zero. That is not an error
+  # here: it means there is nothing to drain.
+  failed_when: false
+  tags:
+    - pve_upgrade
+
+- name: Determine whether this node currently hosts HA-managed guests
+  ansible.builtin.set_fact:
+    pve_upgrade_node_name: "{{ pve_upgrade_local_link.stdout | basename }}"
+    pve_upgrade_ha_hosted: >-
+      {{ pve_upgrade_ha_drain | bool
+         and pve_upgrade_ha_status.rc == 0
+         and pve_upgrade_ha_status.stdout is search('\(' ~ (pve_upgrade_local_link.stdout | basename) ~ ',') }}
+  tags:
+    - pve_upgrade
+
+- name: Require drain probes before moving guests
+  ansible.builtin.assert:
+    that: pve_upgrade_ha_drain_retries | int > 0
+    quiet: true
+  when: pve_upgrade_ha_drain | bool
+  tags: [pve_upgrade]
+
+- name: Validate the vzdump wait budget
+  ansible.builtin.assert:
+    that:
+      - pve_upgrade_vzdump_wait_timeout_seconds | int > 0
+      - pve_upgrade_vzdump_poll_interval_seconds | int > 0
+      - pve_upgrade_vzdump_wait_timeout_seconds | int >= pve_upgrade_vzdump_poll_interval_seconds | int
+    fail_msg: >-
+      pve_upgrade_vzdump_wait_timeout_seconds must be positive and at least one
+      pve_upgrade_vzdump_poll_interval_seconds. Refusing an unbounded or empty wait.
+    quiet: true
+  tags:
+    - pve_upgrade
+
+- name: Wait for active vzdump tasks before upgrading this node
+  tags:
+    - pve_upgrade
+  block:
+    - name: Query active vzdump tasks until this node is clear
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - get
+          - "/nodes/{{ pve_upgrade_node_name }}/tasks"
+          - --source
+          - active
+          - --typefilter
+          - vzdump
+          - --output-format
+          - json
+      register: pve_upgrade_vzdump_tasks
+      # Ansible does not evaluate until when the budget permits just one query.
+      failed_when: >-
+        pve_upgrade_vzdump_tasks.rc != 0
+        or (pve_upgrade_vzdump_tasks.stdout | from_json | length != 0)
+      until: >-
+        pve_upgrade_vzdump_tasks.rc != 0
+        or (pve_upgrade_vzdump_tasks.stdout | from_json | length == 0)
+      retries: >-
+        {{ ((pve_upgrade_vzdump_wait_timeout_seconds | int)
+            // (pve_upgrade_vzdump_poll_interval_seconds | int)) - 1 }}
+      delay: "{{ pve_upgrade_vzdump_poll_interval_seconds | int }}"
+      changed_when: false
+      check_mode: false
+
+  rescue:
+    - name: Stop the node upgrade when vzdump tasks do not drain
+      ansible.builtin.fail:
+        msg: >-
+          Active vzdump tasks did not clear, or the PVE task query failed,
+          within the {{ pve_upgrade_vzdump_wait_timeout_seconds }} second wait
+          budget on {{ pve_upgrade_node_name }}. The node's upgrade and reboot
+          are stopped. Last pvesh result: rc
+          {{ pve_upgrade_vzdump_tasks.rc | default('unknown') }};
+          {{ pve_upgrade_vzdump_tasks.stdout | default(pve_upgrade_vzdump_tasks.msg | default('no output')) }}

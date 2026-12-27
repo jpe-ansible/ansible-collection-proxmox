@@ -1,0 +1,47 @@
+---
+- name: Require a declared maintenance phase
+  ansible.builtin.assert:
+    that:
+      - "pve_network_maintenance_phase in ['pre', 'post']"
+    fail_msg: >-
+      pve_network_maintenance_phase must be 'pre' or 'post'
+      (got '{{ pve_network_maintenance_phase | default('') }}').
+    quiet: true
+  tags:
+    - pve_network_maintenance
+
+- name: Require a single declared config host in this play
+  ansible.builtin.assert:
+    that:
+      - pve_network_maintenance_config_host | trim | length > 0
+      - pve_network_maintenance_config_host in ansible_play_hosts_all
+    fail_msg: Select a maintenance config host and include it in the play.
+    quiet: true
+  tags: [pve_network_maintenance]
+
+- name: Require a state directory and a separate pause record path
+  ansible.builtin.assert:
+    that:
+      - pve_network_maintenance_state_dir | trim | length > 0
+      - pve_network_maintenance_state_dir is not match('^/+$')
+      - pve_network_maintenance_state_file | basename | trim | length > 0
+      - pve_network_maintenance_state_file != pve_network_maintenance_state_dir
+    fail_msg: Supply a maintenance state directory and file.
+    quiet: true
+  tags: [pve_network_maintenance]
+
+- name: Run the pre phase on the single config host
+  ansible.builtin.include_tasks: pre.yml
+  when:
+    - pve_network_maintenance_phase == 'pre'
+    - inventory_hostname == pve_network_maintenance_config_host
+  tags:
+    - pve_network_maintenance
+
+- name: Run the post phase on the single config host
+  ansible.builtin.include_tasks: post.yml
+  when:
+    - pve_network_maintenance_phase == 'post'
+    - inventory_hostname == pve_network_maintenance_config_host
+  tags:
+    - pve_network_maintenance

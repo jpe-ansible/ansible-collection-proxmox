@@ -1,6 +1,6 @@
 ---
 - name: Verify the manifested LXC volume role remains inert and fail-closed
-  hosts: all
+  hosts: localhost
   become: false
   connection: local
   gather_facts: false

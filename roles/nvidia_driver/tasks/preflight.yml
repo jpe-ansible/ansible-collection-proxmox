@@ -1,0 +1,54 @@
+---
+
+- name: Detect NVIDIA PCI devices on this host
+  ansible.builtin.include_role:
+    name: hardware_facts
+    tasks_from: lspci
+    apply:
+      tags:
+        - nvidia_driver
+        - nvidia_driver_power_limit
+        - nvidia_driver_graphics_clock
+  vars:
+    hardware_facts_lspci_args: ['-n', '-d', "{{ nvidia_driver_pci_vendor_id }}:"]
+    hardware_facts_lspci_fact: nvidia_driver_lspci
+  when:
+    - nvidia_driver_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+    - nvidia_driver_power_limit
+    - nvidia_driver_graphics_clock
+
+- name: Fail loud when the host was opted in but has no NVIDIA GPU
+  ansible.builtin.assert:
+    that:
+      - nvidia_driver_lspci.stdout | trim | length > 0
+    fail_msg: >-
+      nvidia_driver_enabled is true on this host but no PCI device with vendor
+      id {{ nvidia_driver_pci_vendor_id }} is present. Remove the opt-in from
+      this host's host_vars, or check the card is seated and on the bus.
+  when:
+    - nvidia_driver_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+    - nvidia_driver_power_limit
+    - nvidia_driver_graphics_clock
+
+- name: Fail loud when a pinned driver version has no matching apt pinning package
+  ansible.builtin.assert:
+    that:
+      - >-
+        (nvidia_driver_packages | select('search', '=') | list | length) == 0
+        or (nvidia_driver_packages | select('match', '^nvidia-driver-pinning-') | list | length) > 0
+    fail_msg: >-
+      nvidia_driver_packages pins an exact version (one entry contains "=")
+      but carries no nvidia-driver-pinning-<version> package. Add NVIDIA's
+      pinning package alongside the version pin, or apt will resolve
+      nvidia-open's dependencies against the repository's newest series
+      instead of the pinned one.
+  when:
+    - nvidia_driver_enabled | bool
+  tags:
+    - nvidia_driver

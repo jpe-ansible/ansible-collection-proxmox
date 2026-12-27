@@ -1,0 +1,123 @@
+---
+argument_specs:
+  main:
+    short_description: Open or close a Proxmox VE network maintenance window
+    description: Pause backups and disarm HA, or restore fencing and recorded jobs on a single selected node.
+    options:
+      pve_network_maintenance_phase:
+        description: Select pre to open the window or post to close it.
+        type: str
+        default: ""
+      pve_network_maintenance_config_host:
+        description: Single inventory member to run all cluster-wide operations. Defaults to the declared primary.
+        type: str
+      pve_cluster_primary_host:
+        description: Primary inventory member used when no explicit config host is supplied.
+        type: str
+      proxmox_node_names:
+        description: Inventory role mapping whose primary key supplies the alternate config host.
+        type: dict
+      pve_network_maintenance_backup_job_id_filter:
+        description: Restrict pre to these job IDs. When omitted, select all enabled jobs.
+        type: list
+        elements: str
+      pve_network_maintenance_state_dir:
+        description: Private directory for the pause record.
+        type: path
+        default: /var/lib/pve-network-maintenance
+      pve_network_maintenance_state_file:
+        description: File that keeps the paused backup jobs between runs.
+        type: path
+        default: "{{ pve_network_maintenance_state_dir }}/state.json"
+      pve_network_maintenance_state_owner:
+        description: Owner of the state directory and file.
+        type: str
+        default: root
+      pve_network_maintenance_state_group:
+        description: Group of the state directory and file.
+        type: str
+        default: root
+      pve_network_maintenance_drain_timeout:
+        description: Maximum seconds to wait for backup and replication drain.
+        type: int
+        default: 1800
+      pve_network_maintenance_drain_delay:
+        description: Seconds between checks for backup and replication drain.
+        type: int
+        default: 15
+      pve_network_maintenance_disarm_timeout:
+        description: Maximum seconds to wait for fencing transitions.
+        type: int
+        default: 600
+      pve_network_maintenance_disarm_delay:
+        description: Seconds between checks for fencing transitions.
+        type: int
+        default: 10
+      pve_network_maintenance_quorum_timeout:
+        description: Maximum seconds to wait for quorum and online membership.
+        type: int
+        default: 1200
+      pve_network_maintenance_quorum_delay:
+        description: Seconds between checks for quorum and online membership.
+        type: int
+        default: 15
+      pve_network_maintenance_replication_timeout:
+        description: Maximum seconds to wait for healthy replication.
+        type: int
+        default: 600
+      pve_network_maintenance_replication_delay:
+        description: Seconds between checks for healthy replication.
+        type: int
+        default: 15
+      pve_network_maintenance_drain_task_types:
+        description: Active task types that prevent disarming.
+        type: list
+        elements: str
+        default: [vzdump, vzreplication]
+      pve_network_maintenance_blocked_ha_states:
+        description: HA resource states that prevent opening the window.
+        type: list
+        elements: str
+        default: [error, fence, recover]
+      pve_network_maintenance_fencing_disarmed_pattern:
+        description: Fencing status that confirms disarm.
+        type: str
+        default: '(?im)^fencing\s+disarmed\b'
+      pve_network_maintenance_fencing_armed_pattern:
+        description: Fencing status that confirms re-arming.
+        type: str
+        default: '(?im)^fencing\s+armed\b'
+      pve_network_maintenance_lrm_line_pattern:
+        description: Lines identifying local resource managers.
+        type: str
+        default: '(?im)^lrm\s+\S+'
+      pve_network_maintenance_lrm_idle_pattern:
+        description: Local resource manager status indicating watchdog release.
+        type: str
+        default: '(?i)\b(idle|released)\b'
+      pve_network_maintenance_cluster_quorate_condition:
+        description: Computed quorum predicate shared by classification and the wait.
+        type: bool
+      pve_network_maintenance_cluster_nodes_online_condition:
+        description: Computed membership predicate requiring every reported member online.
+        type: bool
+      pve_network_maintenance_cluster_ready_condition:
+        description: Computed readiness predicate for the post-phase wait.
+        type: bool
+      pve_network_maintenance_ha_lrms_idle_condition:
+        description: Computed predicate requiring all local resource managers to release their watchdogs.
+        type: bool
+  ha_status_state:
+    short_description: Classify HA manager status
+    options:
+      pve_network_maintenance_ha_status_text:
+        description: HA manager status output.
+        type: str
+        required: true
+  cluster_state:
+    short_description: Classify quorum and online membership
+    options:
+      pve_network_maintenance_cluster_status_text:
+        description: Cluster status JSON.
+        type: str
+        required: true

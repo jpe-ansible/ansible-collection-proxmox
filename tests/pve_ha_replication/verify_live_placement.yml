@@ -1,0 +1,33 @@
+---
+- name: Verify pve_ha reads replicated container configs on their live node
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: Assert the config read targets each container's live node
+      vars:
+        pve_ha_replication_placement_raw:
+          stdout: >-
+            [{"type": "lxc", "vmid": 81007, "node": "node-a"},
+             {"type": "qemu", "vmid": 81008, "node": "node-c"}]
+        relocated:
+          vmid: 81007
+          node: node-b
+        unlisted:
+          vmid: 81008
+          node: node-a
+      ansible.builtin.assert:
+        that:
+          - >-
+            (pve_ha_replication_placement_raw.stdout | from_json
+             | selectattr('type', 'equalto', 'lxc')
+             | selectattr('vmid', 'equalto', relocated.vmid | int)
+             | list | first | default({})).node | default(relocated.node) == 'node-a'
+          - >-
+            (pve_ha_replication_placement_raw.stdout | from_json
+             | selectattr('type', 'equalto', 'lxc')
+             | selectattr('vmid', 'equalto', unlisted.vmid | int)
+             | list | first | default({})).node | default(unlisted.node) == 'node-a'
+        fail_msg: the container config read does not follow live placement

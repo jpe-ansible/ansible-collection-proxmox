@@ -1,0 +1,65 @@
+---
+
+- name: Install the boot-time NVIDIA power-limit unit
+  ansible.builtin.template:
+    src: nvidia-power-limit.service.j2
+    dest: /etc/systemd/system/nvidia-power-limit.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: nvidia_driver_power_limit_unit_file
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_power_limit_w is not none
+  tags:
+    - nvidia_driver
+    - nvidia_driver_power_limit
+
+- name: Check the supported power range
+  ansible.builtin.import_tasks: power_range.yml
+
+- name: Enable the boot-time NVIDIA power-limit unit
+  ansible.builtin.systemd_service:
+    name: nvidia-power-limit.service
+    enabled: true
+    daemon_reload: true
+    state: "{{ ('restarted' if nvidia_driver_power_limit_unit_file.changed else 'started') if 'nouveau' not in nvidia_driver_lsmod.stdout else omit }}"
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_power_limit_w is not none
+    - ansible_virtualization_type | default('') != 'docker'
+    - not ansible_check_mode or not nvidia_driver_power_limit_unit_file.changed
+  tags:
+    - nvidia_driver
+    - nvidia_driver_power_limit
+
+- name: Check the applied power limit
+  ansible.builtin.import_tasks: power_readback.yml
+
+- name: Remove the power-limit unit when no cap is declared
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_power_limit_w is none
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - nvidia_driver
+    - nvidia_driver_power_limit
+  block:
+    - name: Check whether a power-limit unit from an earlier cap exists
+      ansible.builtin.stat:
+        path: /etc/systemd/system/nvidia-power-limit.service
+      register: nvidia_driver_power_limit_existing_unit
+
+    - name: Stop and disable the power-limit unit from an earlier cap
+      ansible.builtin.systemd_service:
+        name: nvidia-power-limit.service
+        state: stopped
+        enabled: false
+        daemon_reload: true
+      when: nvidia_driver_power_limit_existing_unit.stat.exists
+
+    - name: Remove the boot-time NVIDIA power-limit unit
+      ansible.builtin.file:
+        path: /etc/systemd/system/nvidia-power-limit.service
+        state: absent
+      notify: Reload systemd after removing an NVIDIA unit

@@ -1,0 +1,4 @@
+---
+pve_cluster_in_container: >-
+  {{ (ansible_facts.virtualization_type if ansible_facts.virtualization_type is defined
+      else lookup('ansible.builtin.vars', 'ansible_virtualization_type', default='')) == 'docker' }}

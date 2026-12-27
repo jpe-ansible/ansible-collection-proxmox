@@ -1,0 +1,153 @@
+---
+- name: Preview a new window in a separate check-mode invocation
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - -m
+      - ansible.cli.playbook
+      - "{{ playbook_dir }}/pve_network_maintenance.yml"
+      - -i
+      - localhost,
+      - --check
+      - -e
+      - "{{ {'test_bin': {'path': test_bin.path}} | to_json }}"
+  register: maintenance_preview
+  changed_when: false
+
+- name: Require reads and a preview without a pause record, HA changes or an open report
+  ansible.builtin.assert:
+    that:
+      - "'check mode only:' in maintenance_preview.stdout"
+      - "'rescued=2' in maintenance_preview.stdout"
+      - "'network maintenance window open:' not in maintenance_preview.stdout"
+      - "'ha-manager status' in maintenance_lines"
+      - maintenance_writes == []
+      - maintenance_record is not exists
+
+- name: Put a previous record inside an unreadable record path
+  ansible.builtin.file:
+    path: "{{ maintenance_record }}"
+    state: directory
+    mode: "0700"
+
+- name: Keep evidence inside the directory
+  ansible.builtin.copy:
+    dest: "{{ maintenance_record }}/previous.json"
+    content: '{"enabled_job_ids": ["job-prior"]}'
+    mode: "0600"
+
+- name: Refuse an unreadable record
+  ansible.builtin.include_tasks: reject_maintenance.yml
+  vars:
+    maintenance_case:
+      gate: Read the maintenance pause record
+
+- name: Require the previous record to survive a failed read
+  ansible.builtin.assert:
+    that:
+      - pve_network_maintenance_state_raw is failed
+      - maintenance_record is directory
+      - (lookup('ansible.builtin.file', maintenance_record ~ '/previous.json') | from_json).enabled_job_ids == ['job-prior']
+      - maintenance_writes == []
+
+- name: Remove the unreadable fixture
+  ansible.builtin.file:
+    path: "{{ maintenance_record }}"
+    state: absent
+
+- name: Supply an invalid list of recorded IDs
+  ansible.builtin.copy:
+    dest: "{{ maintenance_record }}"
+    content: '{"enabled_job_ids": "job-prior"}'
+    mode: "0600"
+
+- name: Refuse an invalid pause record without running rollback
+  ansible.builtin.include_tasks: reject_maintenance.yml
+  vars:
+    maintenance_case:
+      gate: Refuse an invalid maintenance pause record
+
+- name: Keep malformed evidence intact
+  ansible.builtin.assert:
+    that:
+      - maintenance_ids == 'job-prior'
+      - maintenance_writes == []
+
+- name: Remove the malformed record
+  ansible.builtin.file:
+    path: "{{ maintenance_record }}"
+    state: absent
+
+- name: Run the pre phase through the declared primary
+  ansible.builtin.include_role:
+    name: pve_network_maintenance
+
+- name: Inspect state access rights
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ pve_network_maintenance_state_dir }}"
+    - "{{ maintenance_record }}"
+  register: maintenance_access
+
+- name: Require private state and exactly the enabled jobs before disarm
+  ansible.builtin.assert:
+    that:
+      - maintenance_access.results[0].stat.mode == '0700'
+      - maintenance_access.results[1].stat.mode == '0600'
+      - maintenance_access.results | map(attribute='stat.pw_name') | unique | list == [pve_network_maintenance_state_owner]
+      - maintenance_access.results | map(attribute='stat.gr_name') | unique | list == [pve_network_maintenance_state_group]
+      - maintenance_ids == ['job-int', 'job-str']
+      - >-
+        maintenance_writes == ['set /cluster/backup/job-int --enabled 0',
+                               'set /cluster/backup/job-str --enabled 0',
+                               'ha-manager crm-command disarm-ha freeze']
+      - "'get /nodes/first/tasks --source active --output-format json' in maintenance_lines"
+      - "'get /nodes/second/replication --output-format json' in maintenance_lines"
+
+- name: Reset the command log for the open window
+  ansible.builtin.copy:
+    dest: "{{ maintenance_log }}"
+    content: ""
+    mode: "0600"
+
+- name: Repeat pre on an open window
+  ansible.builtin.include_role:
+    name: pve_network_maintenance
+  vars:
+    pve_network_maintenance_fixture_current_jobs: "{{ maintenance_paused }}"
+
+- name: Require no second pause or disarm
+  ansible.builtin.assert:
+    that:
+      - maintenance_ids == ['job-int', 'job-str']
+      - maintenance_writes == []
+
+- name: Simulate armed fencing while jobs remain paused
+  ansible.builtin.copy:
+    dest: "{{ test_bin.path }}/status"
+    content: "{{ maintenance_armed }}"
+    mode: "0600"
+
+- name: Refuse incomplete fencing transitions
+  ansible.builtin.include_tasks: reject_maintenance.yml
+  loop_control:
+    loop_var: maintenance_case
+  loop:
+    - {disarm: "fencing disarming", gate: "{{ disarm_gate }}"}
+    - {disarm: "fencing disarmed\nlrm first (active, armed)", gate: "{{ disarm_gate }}"}
+  vars:
+    disarm_gate: Wait until HA reports disarmed with every LRM released
+    pve_network_maintenance_fixture_current_jobs: "{{ maintenance_paused }}"
+
+- name: Require the pause evidence to survive both timeouts
+  ansible.builtin.assert:
+    that:
+      - maintenance_ids == ['job-int', 'job-str']
+      - maintenance_writes == ['ha-manager crm-command disarm-ha freeze', 'ha-manager crm-command disarm-ha freeze']
+
+- name: Finish the simulated disarm
+  ansible.builtin.copy:
+    dest: "{{ test_bin.path }}/status"
+    content: "{{ maintenance_disarmed }}"
+    mode: "0600"

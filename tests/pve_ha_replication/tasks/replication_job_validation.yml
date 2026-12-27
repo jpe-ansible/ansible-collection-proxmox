@@ -1,0 +1,102 @@
+---
+- name: Parse storage-to-nodes availability (empty list = all nodes)
+  ansible.builtin.set_fact:
+    pve_ha_storage_nodes: >-
+      {{ pve_ha_storage_nodes | default({}) | combine({
+           item.storage: (item.nodes | default('') | split(',')
+                          | reject('equalto', '') | list)
+         }) }}
+  loop: "{{ pve_ha_storage_cfg_fixture }}"
+  loop_control:
+    label: "{{ item.storage }}"
+
+- name: Assert a storage with no `nodes` line resolves to "available everywhere"
+  ansible.builtin.assert:
+    that:
+      - pve_ha_storage_nodes['shared-nfs'] == []
+      - pve_ha_storage_nodes['local-zfs'] | sort == ['node-a', 'node-c']
+    fail_msg: >-
+      storage-to-nodes parsing is wrong: {{ pve_ha_storage_nodes }}
+    success_msg: >-
+      shared-nfs (no nodes line) resolves to [] (all nodes); local-zfs
+      resolves to exactly its listed nodes.
+
+- name: Resolve each CONTAINER job's required storage ids from its volumes
+  ansible.builtin.set_fact:
+    pve_ha_replication_job_storages: >-
+      {{ pve_ha_replication_job_storages | default([]) + [ {
+           'hostname': item.hostname,
+           'target': item.target,
+           'storages': (pve_ha_guest_configs_fixture[item.hostname] | dict2items
+             | selectattr('key', 'match', '^(rootfs|mp[0-9]+)$')
+             | rejectattr('value', 'match', '^/')
+             | map(attribute='value')
+             | map('regex_replace', '^([^:]+):.*$', '\1')
+             | unique | list)
+         } ] }}
+  loop: "{{ pve_ha_replication_guests | selectattr('viable') | selectattr('kind', 'equalto', 'ct') | list }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+
+- name: Resolve each VM job's required storage ids from its published disks
+  ansible.builtin.set_fact:
+    pve_ha_replication_job_storages: >-
+      {{ pve_ha_replication_job_storages | default([]) + [ {
+           'hostname': item.hostname,
+           'target': item.target,
+           'storages': (item.disks | default([]) | map(attribute='datastore') | unique | list)
+         } ] }}
+  loop: "{{ pve_ha_replication_guests | selectattr('viable') | selectattr('kind', 'equalto', 'vm') | list }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+
+- name: Resolve which jobs have a target that lacks a required storage
+  ansible.builtin.set_fact:
+    pve_ha_replication_job_violations: >-
+      {{ pve_ha_replication_job_violations | default([]) + (
+           [ {'hostname': job.hostname, 'target': job.target, 'storage': storage} ]
+           if (pve_ha_storage_nodes[storage] | default([]) | length > 0
+               and job.target not in pve_ha_storage_nodes[storage])
+           else []
+         ) }}
+  loop: "{{ pve_ha_replication_job_storages | subelements('storages') }}"
+  loop_control:
+    loop_var: pair
+    label: "{{ pair.0.hostname }} / {{ pair.1 }}"
+  vars:
+    job: "{{ pair.0 }}"
+    storage: "{{ pair.1 }}"
+
+- name: Assert the target-storage check detects both broken jobs and passes the rest
+  ansible.builtin.assert:
+    that:
+      - (pve_ha_replication_job_violations
+        | selectattr('hostname', 'eq', 'app-e') | list | length) == 1
+      - (pve_ha_replication_job_violations
+        | selectattr('hostname', 'eq', 'app-e') | first).storage == 'local-zfs'
+      - (pve_ha_replication_job_violations
+        | selectattr('hostname', 'eq', 'app-a') | list | length) == 1
+      - (pve_ha_replication_job_violations
+        | selectattr('hostname', 'eq', 'app-a') | first).storage == 'local-zfs'
+      - (pve_ha_replication_job_violations
+        | selectattr('hostname', 'eq', 'app-b') | list | length) == 0
+      - (pve_ha_replication_job_violations
+        | selectattr('hostname', 'eq', 'app-c') | list | length) == 0
+      - (pve_ha_replication_job_violations
+        | selectattr('hostname', 'eq', 'app-d') | list | length) == 0
+    fail_msg: >-
+      pvesr target-storage validation is wrong: {{ pve_ha_replication_job_violations }}
+    success_msg: >-
+      target-storage validation detects app-e's broken node-b target and
+      app-a's broken node-e target (both missing local-zfs, the VM
+      case sourced from published disks rather than a live config read),
+      and passes app-b/app-c (bulk present) + app-d (no
+      nodes restriction = available everywhere).
+
+- name: Load the role's replication defaults
+  ansible.builtin.include_vars:
+    file: ../../roles/pve_ha/defaults/main/70_replication.yml
+
+- name: Verify the default replication rate
+  ansible.builtin.assert:
+    that: pve_ha_replication_rate == 50

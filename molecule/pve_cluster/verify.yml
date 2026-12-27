@@ -1,0 +1,14 @@
+---
+- name: Verify that the container has no cluster configuration
+  hosts: all
+  become: false
+  gather_facts: false
+  tasks:
+    - name: Look for a Corosync configuration
+      ansible.builtin.stat:
+        path: /etc/pve/corosync.conf
+      register: pve_cluster_corosync_probe
+
+    - name: Require that no cluster was formed in Docker
+      ansible.builtin.assert:
+        that: not pve_cluster_corosync_probe.stat.exists

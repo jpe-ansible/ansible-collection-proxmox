@@ -1,0 +1,5 @@
+---
+pve_ha_consensus_min_members: 3
+pve_ha_consensus_tag: consensus
+pve_ha_consensus_group: consensus-voters
+pve_ha_anti_affinity_groups: []

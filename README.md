@@ -10,6 +10,9 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [nvidia_driver](roles/nvidia_driver/README.md) | Installs one exact version of the NVIDIA open driver |
 | [hardware_facts](roles/hardware_facts/README.md) | Reports the board, CPU, memory, PCI, drives and power supplies of a node |
 | [pve_disk_inventory](roles/pve_disk_inventory/README.md) | Reads physical drives and optionally publishes a combined inventory |
+| [pve_host_network](roles/pve_host_network/README.md) | Checks management routing, stages a pinned bridge uplink and manages routed interfaces |
+| [pve_network_maintenance](roles/pve_network_maintenance/README.md) | Coordinates fencing and backup pauses during network maintenance |
+| [pve_cluster](roles/pve_cluster/README.md) | Creates or joins declared cluster members and verifies primary quorum and votes |
 | [pve_full_system_stress](roles/pve_full_system_stress/README.md) | Run bounded stress stages with hardware and workload guards |
 | [fan_control](roles/fan_control/README.md) | Configure CoolerControl profiles and boot activation |
 | [node_watchdog](roles/node_watchdog/README.md) | Configure watchdog providers and verify armed liveness checks |
@@ -40,7 +43,7 @@ collections:
     version: v0.1.0
 ```
 
-It needs `community.general` and `community.hashi_vault`, see [requirements.yml](requirements.yml).
+It needs `community.general`, `community.hashi_vault` and `community.proxmox`, see [requirements.yml](requirements.yml).
 
 Or build and install from a local checkout:
 

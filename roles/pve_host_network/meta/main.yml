@@ -1,0 +1,12 @@
+---
+galaxy_info:
+  author: jpe-ansible
+  description: Detect management route drift, stage pinned bridge configuration and manage extra routed interfaces
+  license: Apache-2.0
+  min_ansible_version: "2.21"
+  platforms:
+    - name: Debian
+      versions:
+        - bookworm
+        - trixie
+dependencies: []

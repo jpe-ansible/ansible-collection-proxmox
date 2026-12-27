@@ -1,0 +1,28 @@
+---
+- name: Refuse an immovable declaration that also claims application-level HA
+  ansible.builtin.assert:
+    that:
+      - ((pve_ha_class_immovable | default([]))
+         | select('in', pve_ha_class_application | default([])) | list) | length == 0
+    fail_msg: >-
+      pve_ha: a guest is declared immovable while also being an anti-affinity
+      group member. Those are different node-loss stories — the group asserts a
+      peer carries the service, immovable asserts nothing can. Pick one.
+    quiet: true
+
+- name: Refuse an immovable declaration for a guest that is not HA-managed
+  ansible.builtin.assert:
+    that:
+      - ((pve_ha_class_immovable | default([]))
+         | reject('in', (pve_ha_ct_hostnames | default([]))
+                        + (pve_ha_vm_names | default([])))
+         | list) | length == 0
+    fail_msg: >-
+      pve_ha: pve_ha_immovable_guests names
+      {{ (pve_ha_class_immovable | default([]))
+         | reject('in', (pve_ha_ct_hostnames | default([]))
+                        + (pve_ha_vm_names | default([]))) | list }},
+      which are under no HA management. An exemption for a guest nothing
+      manages is inert and hides the drift that produced it.
+    quiet: true
+  when: pve_ha_fail_on_unresolved | bool

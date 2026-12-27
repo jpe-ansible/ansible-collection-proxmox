@@ -1,0 +1,53 @@
+---
+- name: Read back the live NVIDIA GPU power limits
+  ansible.builtin.command:
+    cmd: nvidia-smi --query-gpu=power.limit --format=csv,noheader,nounits
+  register: nvidia_driver_power_limit_readback
+  changed_when: false
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_power_limit_w is not none
+    - ansible_virtualization_type | default('') != 'docker'
+    - "'nouveau' not in nvidia_driver_lsmod.stdout"
+  tags:
+    - nvidia_driver
+    - nvidia_driver_power_limit
+
+- name: Require nvidia-smi to report live GPU power limits
+  ansible.builtin.assert:
+    that:
+      - nvidia_driver_power_limit_readback.stdout_lines | length > 0
+    fail_msg: >-
+      nvidia-smi returned no live GPU power limits after starting the
+      power-limit unit.
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_power_limit_w is not none
+    - ansible_virtualization_type | default('') != 'docker'
+    - "'nouveau' not in nvidia_driver_lsmod.stdout"
+    # The read-back follows a write that --check skips.
+    - not ansible_check_mode
+  tags:
+    - nvidia_driver
+    - nvidia_driver_power_limit
+
+- name: Assert the live NVIDIA GPU power limits match the requested cap
+  ansible.builtin.assert:
+    that:
+      - ((item | float) - (nvidia_driver_power_limit_w | float)) | abs <= 1
+    fail_msg: >-
+      nvidia-smi reports a GPU power limit of {{ item | trim }} W; expected
+      {{ nvidia_driver_power_limit_w }} W within 1 W.
+  loop: "{{ nvidia_driver_power_limit_readback.stdout_lines | default([]) }}"
+  loop_control:
+    label: "{{ item | trim }} W"
+  when:
+    - nvidia_driver_enabled | bool
+    - nvidia_driver_power_limit_w is not none
+    - ansible_virtualization_type | default('') != 'docker'
+    - "'nouveau' not in nvidia_driver_lsmod.stdout"
+    # The read-back follows a write that --check skips.
+    - not ansible_check_mode
+  tags:
+    - nvidia_driver
+    - nvidia_driver_power_limit

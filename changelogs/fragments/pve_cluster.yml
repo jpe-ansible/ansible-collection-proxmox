@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.pve_cluster - create or join a Proxmox VE cluster with explicit membership, quorum and vote checks.

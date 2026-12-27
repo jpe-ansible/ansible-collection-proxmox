@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   author: jpe-ansible
-  description: Install the NVIDIA open kernel driver on a Proxmox VE node
+  description: Install and verify the NVIDIA driver for the selected kernel
   license: Apache-2.0
   min_ansible_version: "2.21"
   platforms:

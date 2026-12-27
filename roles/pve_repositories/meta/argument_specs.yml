@@ -1,0 +1,34 @@
+---
+argument_specs:
+  main:
+    short_description: Manage Proxmox package sources and container templates
+    description: Configure signed deb822 sources, optional HTTP caches and local container templates.
+    options:
+      pve_repositories_manage:
+        description: Enable all repository and template management.
+        type: bool
+        default: true
+      pve_repositories_ceph_release:
+        description: Ceph repository release.
+        type: str
+        default: squid
+      pve_repositories_keyring:
+        description: Keyring that signs the Proxmox sources.
+        type: path
+        default: /usr/share/keyrings/proxmox-archive-keyring.gpg
+      pve_repositories_apt_proxies:
+        description: HTTP cache URLs in preference order.
+        type: list
+        elements: str
+        default: []
+      pve_repositories_apt_proxy_default_port:
+        description: Probe port for cache URLs without a port.
+        type: int
+        default: 3142
+      pve_repositories_ct_templates:
+        description: Appliance filenames to ensure on local storage. Defaults to the projected template when present.
+        type: list
+        elements: str
+      ct_template_from_tofu:
+        description: Optional template filename from caller inventory.
+        type: str

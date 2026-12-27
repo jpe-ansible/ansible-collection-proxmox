@@ -1,0 +1,32 @@
+---
+
+- name: Post the failure notice to the configured ntfy topic
+  ansible.builtin.uri:
+    url: "{{ oci_app_upgrade_ntfy_url }}"
+    method: POST
+    follow_redirects: none
+    use_proxy: false
+    headers:
+      Title: >-
+        OCI app image {{ 'recovery' if oci_app_upgrade_notice_recovery_failed | default(false) else 'upgrade' }}
+        failed on CT {{ oci_app_upgrade_vmid }}
+      Priority: high
+      Tags: warning
+    body: >-
+      Node {{ oci_app_upgrade_this_node }}, CT {{ oci_app_upgrade_vmid }}, failed at
+      "{{ ansible_failed_task.name | default('an unnamed task') }}".
+      {{ 'The recovery failed: HA and replication may still be removed, and manual action is needed.'
+         if oci_app_upgrade_notice_recovery_failed | default(false) else 'Recovery starts now.' }}
+      Check the backup on storage {{ oci_app_upgrade_backup_storage }}.
+    body_format: raw
+    status_code: 200
+    timeout: 15
+  no_log: true
+  register: oci_app_upgrade_notice
+  failed_when: false
+  changed_when: true
+
+- name: Log a failed ntfy post
+  ansible.builtin.debug:
+    msg: "ntfy post failed with status {{ oci_app_upgrade_notice.status | default('none') }}; the rescue continues."
+  when: oci_app_upgrade_notice.status | default(0) != 200

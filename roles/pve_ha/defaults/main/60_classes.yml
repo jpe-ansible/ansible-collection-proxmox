@@ -1,0 +1,15 @@
+---
+pve_ha_class_application: >-
+  {{ pve_ha_anti_affinity_groups | default([])
+     | map(attribute='hostnames') | flatten | unique | list }}
+pve_ha_class_immovable: "{{ pve_ha_immovable_guests | default({}) | list }}"
+
+pve_ha_replication_ct_hostnames: >-
+  {{ pve_ha_ct_hostnames | default([])
+     | reject('in', pve_ha_class_application)
+     | reject('in', pve_ha_class_immovable) | list }}
+
+pve_ha_replication_vm_names: >-
+  {{ pve_ha_vm_names | default([])
+     | reject('in', pve_ha_class_application)
+     | reject('in', pve_ha_class_immovable) | list }}
