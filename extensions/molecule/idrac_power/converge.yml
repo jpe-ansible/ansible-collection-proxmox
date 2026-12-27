@@ -1,0 +1,9 @@
+---
+- name: Exercise the Docker exclusion
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    idrac_power_controller: "{{ inventory_hostname }}"
+  roles:
+    - role: idrac_power
