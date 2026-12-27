@@ -1,0 +1,33 @@
+---
+- name: "Check {{ test_case.name }}"
+  environment:
+    PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+    TEST_STATUS: "{{ test_case.status }}"
+    TEST_NAMES: "{{ test_case.names | default(test_names) }}"
+    TEST_RC: "{{ test_case.rc | default(0) | string }}"
+  vars:
+    ansible_virtualization_type: kvm
+    pve_quorum_guard_powered_off_voters: "{{ test_case.offline | default([]) }}"
+    pve_quorum_guard_min_headroom: "{{ test_case.minimum | default(1) }}"
+  block:
+    - name: Evaluate the quorum state
+      ansible.builtin.include_role:
+        name: quorum_guard
+        tasks_from: "{{ test_case.entry | default('converge') }}"
+
+    - name: Require the expected configured margin
+      ansible.builtin.assert:
+        that:
+          - test_case.refusal is not defined
+          - quorum_guard_configured_names == ['a', 'b', 'c', 'd']
+          - quorum_guard_highest_expected == 4
+          - quorum_guard_quorum == 3
+          - quorum_guard_converge_headroom == test_case.headroom
+          - quorum_guard_castable == 3 + test_case.headroom
+  rescue:
+    - name: Require refusal at the intended check
+      ansible.builtin.assert:
+        that:
+          - test_case.refusal is defined
+          - ansible_failed_task.name == test_case.refusal
+        fail_msg: "{{ test_case.name }} failed at {{ ansible_failed_task.name }}"

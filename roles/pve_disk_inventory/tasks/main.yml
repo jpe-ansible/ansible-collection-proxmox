@@ -1,0 +1,85 @@
+---
+
+- name: Gather the physical drive inventory
+  when:
+    - pve_disk_inventory_enabled | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - pve_disk_inventory
+    - nautobot
+  block:
+    - name: Read this node's disk list from the Proxmox API
+      ansible.builtin.command:
+        cmd: "pvesh get /nodes/{{ ansible_hostname }}/disks/list --output-format json"
+      register: pve_disk_inventory_raw
+      changed_when: false
+      check_mode: false
+
+    - name: Keep this node's drives, minus the excluded media types
+      ansible.builtin.set_fact:
+        pve_disk_inventory_node_drives: >-
+          {{ pve_disk_inventory_raw.stdout | from_json
+             | rejectattr('type', 'in', pve_disk_inventory_exclude_types)
+             | map('combine', {'node': ansible_hostname})
+             | list }}
+
+    - name: Fail when a node reports no drives at all
+      ansible.builtin.assert:
+        that:
+          - (pve_disk_inventory_node_drives | length) > 0
+        fail_msg: >-
+          {{ ansible_hostname }} reported zero usable drives. A hypervisor with
+          no disks is not a real state -- treat this as an unreadable API, not an
+          empty inventory. Refusing to publish, because the consumer removes
+          drives it no longer sees.
+        quiet: true
+
+    - name: Refuse to write a partial artifact
+      ansible.builtin.assert:
+        that:
+          - (ansible_play_hosts_all | length) >= (groups[pve_disk_inventory_group] | default([]) | length)
+        fail_msg: >-
+          This play targeted {{ ansible_play_hosts_all | length }} of
+          {{ groups[pve_disk_inventory_group] | default([]) | length }} hosts in
+          '{{ pve_disk_inventory_group }}' -- a limited run. The artifact is
+          rewritten WHOLE, so writing it now would drop every untargeted node's
+          drives, and the consumer deletes what it stops seeing. Re-run without
+          --limit, or set pve_disk_inventory_allow_partial=true if you genuinely
+          intend a single-node artifact.
+        quiet: true
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_become: false
+      run_once: true
+      when:
+        - pve_disk_inventory_publish | bool
+        - not (pve_disk_inventory_allow_partial | bool)
+
+    - name: Ensure the controller artifact directory exists
+      ansible.builtin.file:
+        path: "{{ pve_disk_inventory_artifact | dirname }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_become: false
+      run_once: true
+      when: pve_disk_inventory_publish | bool
+
+    - name: Write the aggregated drive inventory artifact
+      ansible.builtin.copy:
+        content: >-
+          {{ {'drives': ansible_play_hosts
+                         | map('extract', hostvars, 'pve_disk_inventory_node_drives')
+                         | select('defined') | flatten}
+             | to_nice_json }}
+        dest: "{{ pve_disk_inventory_artifact }}"
+        mode: "0644"
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_become: false
+      run_once: true
+      when: pve_disk_inventory_publish | bool

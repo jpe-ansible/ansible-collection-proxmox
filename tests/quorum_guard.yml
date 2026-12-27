@@ -1,0 +1,69 @@
+---
+- name: Test routine quorum headroom arithmetic
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    test_full: "Quorate: Yes\nExpected votes: 4\nHighest expected: 4\nTotal votes: 4\nQuorum: 3"
+    test_missing: "Quorate: Yes\nExpected votes: 3\nHighest expected: 4\nTotal votes: 3\nQuorum: 3"
+    test_blocked: "Quorate: No\nHighest expected: 4\nTotal votes: 1\nQuorum: 3 Activity blocked"
+    test_names: |
+      nodelist.node.0.name (str) = a
+      nodelist.node.0.nodeid (u32) = 1
+      nodelist.node.1.name (str) = b
+      nodelist.node.2.name (str) = c
+      nodelist.node.3.name (str) = d
+    test_cases:
+      - {name: full membership, status: "{{ test_full }}", headroom: 1}
+      - {name: declared absence at the threshold, status: "{{ test_missing }}", offline: [d], minimum: 0, headroom: 0}
+      - name: declared absence below the threshold
+        status: "{{ test_missing }}"
+        offline: [d]
+        refusal: Assert quorum headroom meets the declared minimum
+      - {name: unexpected absence leaves configured capacity unchanged, status: "{{ test_missing }}", headroom: 1}
+      - {name: blocked report still gives configured capacity, status: "{{ test_blocked }}", rc: 2, headroom: 1}
+      - name: unconfigured voter
+        status: "{{ test_full }}"
+        offline: [unknown]
+        refusal: Assert every declared powered-off voter is a configured node
+      - name: unreadable nodelist with declared voters
+        status: "{{ test_full }}"
+        names: ""
+        offline: [d]
+        refusal: Assert every declared powered-off voter is a configured node
+      - {name: unreadable state, status: invalid, refusal: Assert the quorum state was readable}
+      - {name: zero quorum, status: "Highest expected: 4\nQuorum: 0", refusal: Assert the quorum state was readable}
+      - {name: missing highest count, status: "Expected votes: 4\nQuorum: 3", refusal: Assert the quorum state was readable}
+  tasks:
+    - name: Prepare local quorum commands
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Run the guard against the recorded states
+      block:
+        - name: Supply the status and membership commands
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_commands:
+              corosync-quorumtool: |
+                test "$*" = "-s" || exit 1
+                printf '%s\n' "$TEST_STATUS"
+                exit "$TEST_RC"
+              corosync-cmapctl: |
+                test "$*" = "-b nodelist.node" || exit 1
+                printf '%s\n' "$TEST_NAMES"
+
+        - name: Test each quorum decision
+          ansible.builtin.include_tasks: tasks/quorum_case.yml
+          loop: "{{ test_cases }}"
+          loop_control:
+            loop_var: test_case
+            label: "{{ test_case.name }}"
+      always:
+        - name: Remove the quorum commands
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent

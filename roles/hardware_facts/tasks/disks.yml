@@ -7,7 +7,7 @@
 # minus the names in hardware_facts_disk_ignore_prefixes.
 - name: Read this node's drives through the Proxmox API
   ansible.builtin.include_role:
-    name: pve_disk_inventory
+    name: jacobpevans.proxmox.pve_disk_inventory
   vars:
     pve_disk_inventory_publish: false
   when: hardware_facts_is_pve | bool

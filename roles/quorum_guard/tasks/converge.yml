@@ -1,0 +1,67 @@
+---
+- name: Guard cluster quorum headroom
+  when:
+    - pve_quorum_guard_enabled | default(true) | bool
+    - ansible_virtualization_type | default('') != 'docker'
+  tags:
+    - pve_quorum_guard
+    - monitoring
+  vars:
+    quorum_guard_offline: "{{ pve_quorum_guard_powered_off_voters | default([]) }}"
+    quorum_guard_minimum: "{{ pve_quorum_guard_min_headroom | default(1) | int }}"
+  block:
+    - name: Read the live quorum state
+      ansible.builtin.command: corosync-quorumtool -s
+      register: quorum_guard_state
+      changed_when: false
+      # An inquorate cluster returns nonzero with a usable report.
+      failed_when: quorum_guard_state.stdout is not defined
+      check_mode: false
+
+    - name: Read the configured corosync nodelist
+      ansible.builtin.command: corosync-cmapctl -b nodelist.node
+      register: quorum_guard_nodelist
+      changed_when: false
+      failed_when: quorum_guard_nodelist.rc != 0 and quorum_guard_offline | length > 0
+      check_mode: false
+
+    - name: Read the highest expected votes, quorum and configured names
+      ansible.builtin.set_fact:
+        quorum_guard_highest_expected: >-
+          {{ quorum_guard_state.stdout | regex_findall('Highest expected:\s+(\d+)') | first | default(0) | int }}
+        quorum_guard_quorum: >-
+          {{ quorum_guard_state.stdout | regex_findall('Quorum:\s+(\d+)') | first | default(0) | int }}
+        quorum_guard_configured_names: >-
+          {{ quorum_guard_nodelist.stdout | regex_findall('nodelist\.node\.\d+\.name \([^)]*\) = (\S+)') }}
+
+    - name: Assert the quorum state was readable
+      ansible.builtin.assert:
+        that:
+          - quorum_guard_highest_expected > 0
+          - quorum_guard_quorum > 0
+        fail_msg: Could not read positive values for Highest expected and Quorum.
+        quiet: true
+
+    - name: Assert every declared powered-off voter is a configured node
+      ansible.builtin.assert:
+        that: quorum_guard_offline | difference(quorum_guard_configured_names) | length == 0
+        fail_msg: "Unknown voters in pve_quorum_guard_powered_off_voters: {{ quorum_guard_offline | difference(quorum_guard_configured_names) }}"
+        quiet: true
+
+    - name: Compute headroom
+      ansible.builtin.set_fact:
+        quorum_guard_castable: "{{ quorum_guard_highest_expected - quorum_guard_offline | length }}"
+        quorum_guard_converge_headroom: "{{ quorum_guard_highest_expected - quorum_guard_offline | length - quorum_guard_quorum }}"
+
+    - name: Report quorum headroom
+      ansible.builtin.debug:
+        msg: >-
+          Highest expected {{ quorum_guard_highest_expected }}, declared powered off {{ quorum_guard_offline | length }},
+          castable {{ quorum_guard_castable }}, quorum {{ quorum_guard_quorum }},
+          headroom {{ quorum_guard_converge_headroom }} (minimum {{ quorum_guard_minimum }}).
+
+    - name: Assert quorum headroom meets the declared minimum
+      ansible.builtin.assert:
+        that: quorum_guard_converge_headroom >= quorum_guard_minimum
+        fail_msg: "Quorum headroom is {{ quorum_guard_converge_headroom }}, below the required {{ quorum_guard_minimum }}."
+        quiet: true

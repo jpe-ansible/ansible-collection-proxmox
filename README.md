@@ -5,10 +5,11 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | Role | Does |
 | --- | --- |
 | [repositories](roles/repositories/README.md) | Declares the apt sources from one list |
-| [quorum_guard](roles/quorum_guard/README.md) | Waits for every vote and requires votes to spare |
+| [quorum_guard](roles/quorum_guard/README.md) | Checks configured vote headroom or waits for full membership and spare votes |
 | [snapshot](roles/snapshot/README.md) | Snapshots the root dataset and keeps the newest few |
 | [nvidia_driver](roles/nvidia_driver/README.md) | Installs one exact version of the NVIDIA open driver |
 | [hardware_facts](roles/hardware_facts/README.md) | Reports the board, CPU, memory, PCI, drives and power supplies of a node |
+| [pve_disk_inventory](roles/pve_disk_inventory/README.md) | Reads physical drives and optionally publishes a combined inventory |
 | [protected_pct_set](roles/protected_pct_set/README.md) | Runs one `pct set` and keeps the protection of the container |
 | [upgrade](roles/upgrade/README.md) | Upgrades one node: gates, snapshot, packages, restart, after checks |
 

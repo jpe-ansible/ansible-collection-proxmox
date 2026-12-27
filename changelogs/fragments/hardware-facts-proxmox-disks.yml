@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - jacobpevans.proxmox.hardware_facts - resolve the physical drive reader from the installed collection when gathering Proxmox disk facts.

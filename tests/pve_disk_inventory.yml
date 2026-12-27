@@ -1,0 +1,200 @@
+---
+- name: Prepare a larger inventory group without targeting its other member
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Create the publication group
+      ansible.builtin.add_host:
+        name: "{{ item }}"
+        groups: "{{ ['disk_inventory_fixture', 'disk_complete'] if item == inventory_hostname else ['disk_inventory_fixture'] }}"
+      loop:
+        - "{{ inventory_hostname }}"
+        - "{{ inventory_hostname }}-untargeted"
+
+- name: Verify physical drive collection
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    ansible_hostname: "{{ inventory_hostname }}"
+    ansible_virtualization_type: kvm
+    pve_disk_inventory_artifact: "{{ test_bin.path }}/published/drives.json"
+    test_drives:
+      - devpath: /dev/sda
+        serial: EXAMPLESERIAL1
+        type: hdd
+        used: ZFS
+      - devpath: /dev/sdz
+        serial: EXAMPLEUSB
+        type: usb
+        used: ""
+      - devpath: /dev/nvme0n1
+        serial: EXAMPLESERIAL2
+        type: nvme
+        used: ZFS
+
+  tasks:
+    - name: Create a directory for the stand-in command
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Exercise the disk inventory role
+      environment:
+        PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Write the disk API fixture
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/drives.json"
+            content: "{{ test_drives | to_json }}"
+            mode: "0600"
+
+        - name: Create the local disk API stand-in
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_commands:
+              pvesh: "cat {{ test_bin.path }}/drives.json"
+
+        - name: Collect the default drive selection
+          ansible.builtin.include_role:
+            name: pve_disk_inventory
+          vars:
+            pve_disk_inventory_publish: false
+
+        - name: Require filtered records with intact identity
+          ansible.builtin.assert:
+            that:
+              - >-
+                pve_disk_inventory_node_drives
+                | map(attribute='devpath') | list
+                == ['/dev/sda', '/dev/nvme0n1']
+              - >-
+                pve_disk_inventory_node_drives
+                | map(attribute='node') | unique | list
+                == [inventory_hostname]
+              - pve_disk_inventory_node_drives[0].serial == 'EXAMPLESERIAL1'
+              - pve_disk_inventory_node_drives[0].used == 'ZFS'
+
+        - name: Check that report mode left the artifact alone
+          ansible.builtin.stat:
+            path: "{{ pve_disk_inventory_artifact }}"
+          register: test_report
+
+        - name: Require no artifact in report mode
+          ansible.builtin.assert:
+            that: not test_report.stat.exists
+
+        - name: Publish the complete selection
+          ansible.builtin.include_role:
+            name: pve_disk_inventory
+          vars:
+            pve_disk_inventory_group: disk_complete
+
+        - name: Read the combined inventory
+          ansible.builtin.slurp:
+            src: "{{ pve_disk_inventory_artifact }}"
+          register: test_published
+
+        - name: Require the complete filtered artifact
+          ansible.builtin.assert:
+            that: >-
+              (test_published.content | b64decode | from_json) == {'drives': pve_disk_inventory_node_drives}
+
+        - name: Collect every media type when none are excluded
+          ansible.builtin.include_role:
+            name: pve_disk_inventory
+          vars:
+            pve_disk_inventory_publish: false
+            pve_disk_inventory_exclude_types: []
+
+        - name: Require the media selection to follow the caller
+          ansible.builtin.assert:
+            that:
+              - pve_disk_inventory_node_drives | length == test_drives | length
+
+        - name: Read the publication guard from the role
+          ansible.builtin.set_fact:
+            test_inventory_guard: >-
+              {{ (lookup('ansible.builtin.file',
+                         playbook_dir ~ '/../roles/pve_disk_inventory/tasks/main.yml')
+                  | from_yaml | first).block
+                 | selectattr('name', 'equalto', 'Refuse to write a partial artifact')
+                 | first }}
+
+        - name: Require a single complete-target publication guard
+          ansible.builtin.assert:
+            that:
+              - test_inventory_guard.run_once | bool
+              - >-
+                'ansible_play_hosts_all' in
+                (test_inventory_guard['ansible.builtin.assert'].that | join(' '))
+              - >-
+                'pve_disk_inventory_group' in
+                (test_inventory_guard['ansible.builtin.assert'].that | join(' '))
+
+        - name: Require a limited selection
+          ansible.builtin.assert:
+            that:
+              - groups.disk_inventory_fixture | length == 2
+              - ansible_play_hosts_all == [inventory_hostname]
+
+        - name: Attempt to replace the complete inventory with a limited selection
+          block:
+            - name: Publish from a limited play
+              ansible.builtin.include_role:
+                name: pve_disk_inventory
+              vars:
+                pve_disk_inventory_group: disk_inventory_fixture
+                pve_disk_inventory_exclude_types: []
+
+            - name: Reject acceptance of the limited play
+              ansible.builtin.fail:
+                msg: A limited run reached publication.
+          rescue:
+            - name: Require the complete-target guard to reject the play
+              ansible.builtin.assert:
+                that: ansible_failed_task.name == 'Refuse to write a partial artifact'
+
+        - name: Replace the disk API fixture with an empty result
+          ansible.builtin.copy:
+            dest: "{{ test_bin.path }}/drives.json"
+            content: "[]"
+            mode: "0600"
+
+        - name: Require refusal of an empty disk inventory
+          block:
+            - name: Collect an empty disk inventory
+              ansible.builtin.include_role:
+                name: pve_disk_inventory
+              vars:
+                pve_disk_inventory_allow_partial: true
+
+            - name: Record acceptance of an empty disk inventory
+              ansible.builtin.set_fact:
+                test_empty_inventory_accepted: true
+
+          rescue:
+            - name: Require the drive count assertion to reject the result
+              ansible.builtin.assert:
+                that:
+                  - ansible_failed_task.name == 'Fail when a node reports no drives at all'
+
+        - name: Read the artifact after both refusals
+          ansible.builtin.slurp:
+            src: "{{ pve_disk_inventory_artifact }}"
+          register: test_preserved
+
+        - name: Require the empty result to have been refused
+          ansible.builtin.assert:
+            that:
+              - test_empty_inventory_accepted is not defined
+              - test_preserved.content == test_published.content
+
+      always:
+        - name: Remove the stand-in command and its fixtures
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent
