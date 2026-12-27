@@ -1,0 +1,29 @@
+---
+- name: Converge
+  hosts: all
+  become: false
+  gather_facts: true
+
+  vars:
+    zfs_pools_from_tofu:
+      pools:
+        tank:
+          type: zfspool
+          raid: raidz1
+          protected: true
+          register: true
+          content:
+            - images
+            - rootdir
+          datasets:
+            backups:
+              quota: "1T"
+              properties:
+                recordsize: "1M"
+                compression: "zstd"
+            guest:
+              quota: "500G"
+              pvesm_id: tank-guest
+
+  roles:
+    - role: zfs_pools

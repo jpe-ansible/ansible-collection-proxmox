@@ -12,6 +12,7 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [pve_disk_inventory](roles/pve_disk_inventory/README.md) | Reads physical drives and optionally publishes a combined inventory |
 | [protected_pct_set](roles/protected_pct_set/README.md) | Runs one `pct set` and keeps the protection of the container |
 | [upgrade](roles/upgrade/README.md) | Upgrades one node: gates, snapshot, packages, restart, after checks |
+| [zfs_pools](roles/zfs_pools/README.md) | Reconciles ZFS datasets, exports and storage registrations |
 | [pve_notifications](roles/pve_notifications/README.md) | Manages one ntfy webhook and adds missing matchers |
 | [pve_config_backup](roles/pve_config_backup/README.md) | Archives the cluster configuration and retains recent copies |
 | [hba_storcli](roles/hba_storcli/README.md) | Checks controller drive states for passthrough |
@@ -58,6 +59,7 @@ To run only the gates or only the after checks, include the role with `tasks_fro
 ```shell
 ansible-galaxy collection install -r requirements.yml
 ANSIBLE_ROLES_PATH=roles ansible-playbook -i localhost, tests/site.yml
+python3 -m unittest discover -s tests -p 'test_zfs*.py'
 ```
 
 ## Tested with

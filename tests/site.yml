@@ -28,3 +28,6 @@
 
 - name: Verify notification targeting and matcher creation
   ansible.builtin.import_playbook: pve_notifications.yml
+
+- name: Verify ZFS protection and registration
+  ansible.builtin.import_playbook: zfs_pools.yml
