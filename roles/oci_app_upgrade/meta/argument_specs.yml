@@ -1,0 +1,88 @@
+---
+argument_specs:
+  main:
+    short_description: Replace container images while keeping data volumes
+    description: Require full quorum, check storage and membership, archive the container and recover it after a failed swap.
+    options:
+      oci_app_upgrades:
+        description: Requests with vmid, image, template, current_template and health_url.
+        type: list
+        elements: dict
+        required: true
+        options:
+          vmid:
+            description: Unique numeric ID of the container.
+            type: int
+          image:
+            description: OCI image reference for the request.
+            type: str
+          template:
+            description: Volume ID of the replacement template.
+            type: str
+          current_template:
+            description: Volume ID of the current template used for recovery.
+            type: str
+          health_url:
+            description: HTTP or HTTPS endpoint that must return 200.
+            type: str
+      oci_app_upgrade_dry_run:
+        description: Plan the requested change without writing.
+        type: bool
+        default: true
+      oci_app_upgrade_backup_storage:
+        description: PBS storage ID for the last-resort archive. Required for image changes.
+        type: str
+        default: ""
+      oci_app_upgrade_ntfy_url:
+        description: Failure notification topic URL. Required for apply.
+        type: str
+        default: ""
+      oci_app_upgrade_holder_vmid_base:
+        description: First temporary holder VMID. Each request adds its zero-based index.
+        type: int
+        default: 990000
+      oci_app_upgrade_shutdown_timeout:
+        description: Seconds to wait for clean shutdown.
+        type: int
+        default: 120
+      oci_app_upgrade_health_retries:
+        description: Retries when checking the application after restart.
+        type: int
+        default: 60
+      oci_app_upgrade_health_delay:
+        description: Seconds between health probes.
+        type: int
+        default: 10
+      oci_app_upgrade_create_keys:
+        description: Recorded configuration options to carry into the new container. Network interfaces are also preserved.
+        type: list
+        elements: str
+      proxmox_node_name:
+        description: Cluster node name when different from the inventory name.
+        type: str
+      pve_upgrade_reboot_timeout:
+        description: Timeout in seconds for the full quorum check.
+        type: int
+        default: 600
+      pve_ha_enabled:
+        description: Enable restoration from the pve_ha declarations.
+        type: bool
+        default: false
+      pve_ha_config_host:
+        description: Inventory host for cluster-wide HA writes.
+        type: str
+      containers_from_tofu:
+        description: Container declarations for the HA recovery tasks.
+        type: dict
+      pve_ha_ct_hostnames:
+        description: Managed containers for HA membership.
+        type: list
+        elements: str
+      pve_ha_extra_sids:
+        description: Additional services managed by the HA writer.
+        type: list
+        elements: str
+      pve_ha_replication_suspended_targets:
+        description: Targets excluded from replication recovery.
+        type: list
+        elements: str

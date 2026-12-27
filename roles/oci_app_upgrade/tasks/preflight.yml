@@ -1,0 +1,161 @@
+---
+- name: Require an explicit backup target, a valid holder and bounded waits
+  ansible.builtin.assert:
+    that:
+      - oci_app_upgrade_backup_storage is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+      - (oci_app_upgrade_holder_vmid | string) is match('^[1-9][0-9]{2,8}$')
+      - oci_app_upgrade_shutdown_timeout | int > 0
+      - oci_app_upgrade_health_retries | int > 0
+      - oci_app_upgrade_health_delay | int >= 0
+    quiet: true
+
+- name: Read the live state of the CT and its holder
+  ansible.builtin.include_tasks: read_state.yml
+
+- name: Read the CT snapshots
+  ansible.builtin.command: pvesh get /nodes/{{ oci_app_upgrade_this_node }}/lxc/{{ oci_app_upgrade_vmid }}/snapshot --output-format json
+  register: oci_app_upgrade_snapshots_raw
+  changed_when: false
+  check_mode: false
+
+- name: Read the storage definitions
+  ansible.builtin.command: pvesh get /storage --output-format json
+  register: oci_app_upgrade_storage_raw
+  changed_when: false
+  check_mode: false
+
+- name: Read the template lists of the new and the current template storages
+  ansible.builtin.command: pveam list {{ item }}
+  vars:
+    target_store: "{{ oci_app_upgrade_item.template.split(':')[0] }}"
+    source_store: "{{ oci_app_upgrade_item.current_template.split(':')[0] }}"
+  loop: "{{ [target_store] if target_store == source_store else [target_store, source_store] }}"
+  loop_control:
+    label: "{{ item }}"
+  register: oci_app_upgrade_templates_raw
+  changed_when: false
+  check_mode: false
+
+- name: Derive the rootfs storage and size from the live configuration
+  ansible.builtin.set_fact:
+    oci_app_upgrade_rootfs_storage: "{{ (oci_app_upgrade_ct_config.rootfs | default('')).split(':')[0] }}"
+    oci_app_upgrade_rootfs_size: >-
+      {{ ((oci_app_upgrade_ct_config.rootfs | default('')).split('size=') | last).split('G') | first }}
+
+- name: Require the CT to be present, unlocked, and free of unused volumes
+  ansible.builtin.assert:
+    that:
+      - oci_app_upgrade_ct_exists | bool
+      - oci_app_upgrade_ct_config.lock is not defined
+      - oci_app_upgrade_ct_unused_keys | length == 0
+      - oci_app_upgrade_ct_status in ['running', 'stopped']
+      - oci_app_upgrade_rootfs_storage | length > 0
+      - oci_app_upgrade_rootfs_size is match('^[0-9]+$')
+    fail_msg: >-
+      CT {{ oci_app_upgrade_vmid }} must exist on this node, be unlocked, have no
+      unusedN volume, and have a rootfs sized in whole GiB. Nothing was changed.
+    quiet: true
+
+- name: Require every mpN to be a storage volume flagged backup=1
+  ansible.builtin.assert:
+    that:
+      - item.value is match('^[A-Za-z0-9][A-Za-z0-9._-]*:[^,]+')
+      - "'backup=1' in (item.value.split(','))"
+    fail_msg: >-
+      {{ item.key }} must be a storage volume with backup=1. A bind mount cannot
+      move, and an unflagged volume is not in the archive. Nothing was changed.
+    quiet: true
+  loop: "{{ oci_app_upgrade_ct_config | dict2items | selectattr('key', 'match', '^mp[0-9]+$') | list }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Require no snapshot other than the live state
+  ansible.builtin.assert:
+    that:
+      - >-
+        (oci_app_upgrade_snapshots_raw.stdout | from_json | map(attribute='name')
+         | reject('equalto', 'current') | list | length) == 0
+    fail_msg: >-
+      CT {{ oci_app_upgrade_vmid }} has snapshots; a volume with a snapshot cannot
+      be moved. Nothing was changed.
+    quiet: true
+
+- name: Require the holder VMID to be free cluster-wide
+  ansible.builtin.assert:
+    that:
+      - not (oci_app_upgrade_holder_exists | bool)
+      - >-
+        oci_app_upgrade_holder_vmid not in
+        (oci_app_upgrade_placement | map(attribute='vmid') | map('int') | list)
+    fail_msg: >-
+      Holder VMID {{ oci_app_upgrade_holder_vmid }} is in use. Choose another
+      oci_app_upgrade_holder_vmid_base. Nothing was changed.
+    quiet: true
+
+- name: Require the PBS backup storage to be declared
+  ansible.builtin.assert:
+    that:
+      - >-
+        (oci_app_upgrade_storage_raw.stdout | from_json
+         | selectattr('storage', 'equalto', oci_app_upgrade_backup_storage)
+         | selectattr('type', 'equalto', 'pbs') | list | length) == 1
+    fail_msg: >-
+      Storage {{ oci_app_upgrade_backup_storage }} must exist as a PBS storage.
+      Nothing was changed.
+    quiet: true
+
+- name: Require both templates to be present on their storages
+  ansible.builtin.assert:
+    that:
+      - oci_app_upgrade_item.template in (oci_app_upgrade_templates_raw.results | map(attribute='stdout') | join(' ')).split()
+      - oci_app_upgrade_item.current_template in (oci_app_upgrade_templates_raw.results | map(attribute='stdout') | join(' ')).split()
+    fail_msg: >-
+      Template {{ oci_app_upgrade_item.template }} (or the current
+      {{ oci_app_upgrade_item.current_template }}) is not on its storage. This role
+      does not pull images; load the template first. Nothing was changed.
+    quiet: true
+
+- name: Require a failure notice destination when applying
+  ansible.builtin.assert:
+    that: oci_app_upgrade_ntfy_url is match('^https?://[^/\s]+/[^\s]+$')
+    fail_msg: Provide the failure notice URL before applying.
+    quiet: true
+  when: not (oci_app_upgrade_dry_run | bool)
+
+- name: Require HA recovery for a managed or replicated container
+  ansible.builtin.assert:
+    that:
+      - pve_ha_enabled | default(false) | bool
+      - pve_ha_config_host | default('') in hostvars
+      - ansible_virtualization_type | default('') != 'docker'
+    fail_msg: Supply the HA writer and desired state before removing HA or replication.
+    quiet: true
+  when: oci_app_upgrade_ct_ha_managed or oci_app_upgrade_repl_ids | length > 0
+
+- name: Verify recovery declarations before removing live resources
+  when: pve_ha_enabled | default(false) | bool
+  block:
+    - name: Read the declared jobs and check target storage
+      ansible.builtin.include_role:
+        name: pve_ha
+        tasks_from: replication_jobs
+        public: true
+
+    - name: Require the writer and a recoverable declaration for each live resource
+      ansible.builtin.assert:
+        that:
+          - pve_ha_config_host in hostvars
+          - >-
+            not oci_app_upgrade_ct_ha_managed or
+            ('ct:' ~ (oci_app_upgrade_vmid | string)) in pve_ha_extra_sids or
+            (containers_from_tofu | default({}) | dict2items
+             | selectattr('key', 'in', pve_ha_ct_hostnames)
+             | selectattr('value.ansible_pct_vmid', 'defined')
+             | selectattr('value.ansible_pct_vmid', 'equalto', oci_app_upgrade_vmid) | list | length) == 1
+          - >-
+            oci_app_upgrade_repl_ids | difference(pve_ha_replication_jobs
+            | selectattr('node', 'equalto', oci_app_upgrade_this_node)
+            | selectattr('enabled') | rejectattr('target', 'in', pve_ha_replication_suspended_targets)
+            | map(attribute='id') | list) | length == 0
+        fail_msg: The supplied HA declarations cannot restore all current resources on this node.
+        quiet: true
