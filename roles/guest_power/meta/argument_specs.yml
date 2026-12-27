@@ -1,0 +1,84 @@
+---
+argument_specs:
+  main:
+    short_description: Control power for one guest or a selected node
+    description: Validate power requests and verify guest state on the selected node.
+    options:
+      guest_power_action:
+        description: Single guest or node-wide action to request.
+        type: str
+        required: true
+      guest_power_vmid:
+        description: Numeric guest identifier for a single guest action.
+        type: str
+      guest_power_type:
+        description: Guest type for a single guest action.
+        type: str
+      guest_power_node:
+        description: Inventory node for a node-wide action.
+        type: str
+      guest_power_vms:
+        description: Comma-separated guest identifiers for a node-wide action.
+        type: str
+      guest_power_nodes:
+        description: Inventory nodes queried for live placement.
+        type: list
+        elements: str
+        default: "{{ groups['proxmox'] | default([]) }}"
+      guest_power_allowed_types:
+        description: Supported guest types.
+        type: list
+        elements: str
+        default: [qemu, lxc]
+      guest_power_allowed_actions:
+        description: Permitted single guest actions.
+        type: list
+        elements: str
+        default: [start, stop, shutdown, reboot, reset]
+      guest_power_node_actions:
+        description: Actions that operate on a node.
+        type: list
+        elements: str
+        default: [startall, stopall]
+      guest_power_tools_by_type:
+        description: Power command by guest type.
+        type: dict
+        default: {qemu: qm, lxc: pct}
+      guest_power_stopped_actions:
+        description: Actions that must end with stopped guests.
+        type: list
+        elements: str
+        default: [stop, shutdown, stopall]
+      guest_power_shutdown_timeout_seconds:
+        description: Grace period for shutdown in seconds.
+        type: int
+        default: 120
+      guest_power_verify_retries:
+        description: Number of status retries.
+        type: int
+        default: 24
+      guest_power_verify_delay_seconds:
+        description: Seconds between status checks.
+        type: int
+        default: 5
+  verify_node_guests:
+    short_description: Verify the selected guests on the requested node
+    description: Wait for each guest and report every VMID outside the requested state.
+    options:
+      guest_power_verify_guests:
+        description: Guest records containing vmid and guest_power_tool.
+        type: list
+        elements: dict
+        required: true
+      guest_power_wanted_status:
+        description: Requested final guest state.
+        type: str
+        required: true
+      guest_power_verify_retries:
+        description: Number of status retries.
+        type: int
+        default: 24
+      guest_power_verify_delay_seconds:
+        description: Seconds between status checks.
+        type: int
+        default: 5

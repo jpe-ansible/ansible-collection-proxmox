@@ -1,0 +1,298 @@
+---
+- name: Verify the guest power request contract
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  tasks:
+    # The node gate accepts only proxmox inventory hosts; this run has none.
+    - name: Add one proxmox node to the inventory for the node-wide requests
+      ansible.builtin.add_host:
+        name: example-node
+        groups: proxmox
+      changed_when: false
+
+    - name: Accept a valid qemu reset request
+      ansible.builtin.include_role:
+        name: guest_power
+        tasks_from: preflight
+      vars:
+        guest_power_vmid: "900001"
+        guest_power_type: qemu
+        guest_power_action: reset
+
+    - name: Assert the valid request resolved qm and a running end state
+      ansible.builtin.assert:
+        that:
+          - guest_power_tool == 'qm'
+          - guest_power_wanted_status == 'running'
+
+    - name: Accept a valid lxc shutdown request
+      ansible.builtin.include_role:
+        name: guest_power
+        tasks_from: preflight
+      vars:
+        guest_power_vmid: 900002
+        guest_power_type: lxc
+        guest_power_action: shutdown
+
+    - name: Assert the lxc request resolved pct and a stopped end state
+      ansible.builtin.assert:
+        that:
+          - guest_power_tool == 'pct'
+          - guest_power_wanted_status == 'stopped'
+
+    - name: Accept a valid startall request for one node with a VM filter
+      ansible.builtin.include_role:
+        name: guest_power
+        tasks_from: preflight
+      vars:
+        guest_power_action: startall
+        guest_power_node: example-node
+        guest_power_vms: "900001,900002"
+
+    - name: Accept a valid stopall request for one node without a VM filter
+      ansible.builtin.include_role:
+        name: guest_power
+        tasks_from: preflight
+      vars:
+        guest_power_action: stopall
+        guest_power_node: example-node
+
+    # Survey forms send blank strings for the optional values left empty.
+    - name: Accept a node-wide request whose blank guest values are unset
+      ansible.builtin.include_role:
+        name: guest_power
+        tasks_from: preflight
+      vars:
+        guest_power_action: startall
+        guest_power_node: example-node
+        guest_power_vmid: ""
+        guest_power_type: ""
+        guest_power_vms: ""
+
+    - name: Resolve the default startall read-back targets
+      ansible.builtin.include_role:
+        name: guest_power
+        tasks_from: resolve_node_verify_guests
+      vars:
+        guest_power_action: startall
+        guest_power_node: example-node
+        guest_power_has_vms: false
+        guest_power_vms: ""
+        guest_power_node_guests:
+          - {vmid: 900001, type: qemu, node: example-node}
+          - {vmid: 900002, type: lxc, node: example-node}
+        guest_power_node_guest_configs:
+          results:
+            - item: {vmid: 900001, type: qemu, node: example-node}
+              stdout: '{"onboot": 1}'
+            - item: {vmid: 900002, type: lxc, node: example-node}
+              stdout: '{"onboot": 0}'
+
+    - name: Assert default startall verifies only onboot guests with qm
+      ansible.builtin.assert:
+        that:
+          - guest_power_is_nodewide
+          - guest_power_wanted_status == 'running'
+          - guest_power_verify_guests | map(attribute='vmid') | list == [900001]
+          - guest_power_verify_guests[0].guest_power_tool == 'qm'
+          - "'example-node' in groups['guest_power_node']"
+
+    - name: Resolve the default stopall read-back targets
+      ansible.builtin.include_role:
+        name: guest_power
+        tasks_from: resolve_node_verify_guests
+      vars:
+        guest_power_action: stopall
+        guest_power_node: example-node
+        guest_power_has_vms: false
+        guest_power_vms: ""
+        guest_power_node_guests:
+          - {vmid: 900001, type: qemu, node: example-node}
+          - {vmid: 900002, type: lxc, node: example-node}
+
+    - name: Assert default stopall verifies every guest with its status tool
+      ansible.builtin.assert:
+        that:
+          - guest_power_wanted_status == 'stopped'
+          - guest_power_verify_guests | map(attribute='vmid') | list == [900001, 900002]
+          - guest_power_verify_guests | map(attribute='guest_power_tool') | list == ['qm', 'pct']
+
+    - name: Resolve explicit node-wide read-back targets
+      ansible.builtin.include_role:
+        name: guest_power
+        tasks_from: resolve_node_verify_guests
+      vars:
+        guest_power_action: startall
+        guest_power_node: example-node
+        guest_power_has_vms: true
+        guest_power_vms: "900002"
+        guest_power_node_guests:
+          - {vmid: 900001, type: qemu, node: example-node}
+          - {vmid: 900002, type: lxc, node: example-node}
+
+    - name: Assert explicit node-wide read-back verifies the requested VMID
+      ansible.builtin.assert:
+        that:
+          - guest_power_verify_guests | map(attribute='vmid') | list == [900002]
+          - guest_power_verify_guests[0].guest_power_tool == 'pct'
+
+    - name: Prove node-wide read-back reports every VMID missing its wanted state
+      block:
+        - name: Verify synthetic node-wide guest results
+          ansible.builtin.include_role:
+            name: guest_power
+            tasks_from: verify_node_guests
+          vars:
+            guest_power_verify_retries: 1
+            guest_power_verify_delay_seconds: 0
+            guest_power_wanted_status: running
+            guest_power_verify_guests:
+              - {vmid: "900001 status: running", guest_power_tool: /bin/echo}
+              - {vmid: "900002 status: stopped", guest_power_tool: /bin/echo}
+
+        - name: Fail when the node-wide read-back accepts a wrong guest state
+          ansible.builtin.fail:
+            msg: "A guest outside the wanted state unexpectedly passed read-back."
+      rescue:
+        - name: Assert the failure names only VMIDs outside the wanted state
+          ansible.builtin.assert:
+            that:
+              - "'900002 status: stopped' in ansible_failed_result.msg"
+              - "'900001 status: running' not in ansible_failed_result.msg"
+
+    - name: Accept a guest request whose blank node and VM filter are unset
+      ansible.builtin.include_role:
+        name: guest_power
+        tasks_from: preflight
+      vars:
+        guest_power_vmid: "900001"
+        guest_power_type: qemu
+        guest_power_action: reset
+        guest_power_node: ""
+        guest_power_vms: ""
+
+    - name: Reject invalid guest and node requests
+      ansible.builtin.include_tasks: guest_power_contract_reject.yml
+      loop:
+        - {action: startall, node: example-node, vmid: "900001", type: qemu}
+        - {action: stopall, node: not-in-inventory}
+        - {action: startall}
+        - {action: startall, node: example-node, vms: "900001,abc"}
+        - {vmid: "900001", type: qemu, action: reset, node: example-node}
+        - {vmid: "900001", type: qemu, action: reset, vms: "900002"}
+        - {vmid: "12ab", type: qemu, action: reset}
+        - {vmid: "42", type: qemu, action: reset}
+        - {vmid: "900001", type: vm, action: reset}
+        - {vmid: "900001", type: qemu, action: destroy}
+        - {vmid: "900001", type: lxc, action: reset}
+      loop_control:
+        loop_var: guest_power_case
+
+    - name: Refuse a guest missing from the requested node
+      block:
+        - name: Resolve a filter against the wrong placement
+          ansible.builtin.include_role:
+            name: guest_power
+            tasks_from: resolve_node_verify_guests
+          vars:
+            guest_power_action: stopall
+            guest_power_node: example-node
+            guest_power_has_vms: true
+            guest_power_vms: "900002"
+            guest_power_node_guests: [{vmid: 900001, type: qemu, node: example-node}]
+
+        - name: Reject acceptance of a missing guest
+          ansible.builtin.fail:
+            msg: Missing guest passed the node filter.
+      rescue:
+        - name: Require a target-node refusal
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Require every requested VMID to be on the target node'
+
+    - name: Prove a missing target fails closed at the presence gate
+      block:
+        - name: Run preflight with no target
+          ansible.builtin.include_role:
+            name: guest_power
+            tasks_from: preflight
+
+        - name: Fail when the unscoped run unexpectedly passes
+          ansible.builtin.fail:
+            msg: "An unscoped guest_power run unexpectedly passed preflight."
+      rescue:
+        - name: Assert the rejection came from the presence gate
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name == 'Assert the target variables are supplied'
+
+    - name: Check placement responses
+      ansible.builtin.include_tasks: tasks/placement.yml
+      vars:
+        test_role: guest_power
+        guest_power_placement: {results: "{{ test_placement.results }}"}
+
+    - name: Create a directory for the guest commands
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Test power decisions with local command responses
+      environment:
+        PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Present a stopped guest and a node without quorum
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_commands:
+              pvecm: "echo 'Quorate: No'"
+              pvesh: >-
+                test "$1" = get || exit 1
+                && echo '[{"vmid":900001,"type":"qemu","node":"localhost","status":"stopped"}]'
+              qm: "exit 1"
+
+        - name: Refuse a disruptive request for a stopped guest
+          block:
+            - name: Request reset on the stopped guest
+              ansible.builtin.include_role:
+                name: guest_power
+              vars:
+                guest_power_nodes: [localhost]
+                guest_power_vmid: 900001
+                guest_power_type: qemu
+                guest_power_action: reset
+
+            - name: Reject acceptance of the reset
+              ansible.builtin.fail:
+                msg: The stopped guest passed the reset gate.
+          rescue:
+            - name: Require refusal before reset
+              ansible.builtin.assert:
+                that: ansible_failed_task.name == 'Refuse reboot or reset of a guest that is not running'
+
+        - name: Refuse startall without quorum
+          block:
+            - name: Check the node-wide action
+              ansible.builtin.include_role:
+                name: guest_power
+                tasks_from: node_action
+              vars:
+                guest_power_node: localhost
+                guest_power_action: startall
+
+            - name: Reject acceptance of startall
+              ansible.builtin.fail:
+                msg: A node without quorum passed the startall gate.
+          rescue:
+            - name: Require refusal at the quorum check
+              ansible.builtin.assert:
+                that: ansible_failed_task.name == 'Refuse startall on a node that is not quorate'
+      always:
+        - name: Remove local command fixtures
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent

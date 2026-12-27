@@ -22,3 +22,6 @@
 
 - name: Verify container_start contracts
   ansible.builtin.import_playbook: container_start_contract.yml
+
+- name: Verify guest_power contracts
+  ansible.builtin.import_playbook: guest_power_contract.yml
