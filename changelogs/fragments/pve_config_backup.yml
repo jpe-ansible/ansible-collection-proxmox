@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.pve_config_backup - schedule local configuration archives with bounded retention and an optional healthcheck.

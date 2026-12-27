@@ -1,0 +1,41 @@
+---
+- name: Clear the write log before testing mountpoints
+  ansible.builtin.copy:
+    dest: "{{ test_bin.path }}/writes"
+    content: ""
+    mode: "0600"
+
+- name: Create a link to an occupied directory
+  ansible.builtin.file:
+    path: "{{ test_bin.path }}/link"
+    src: "{{ test_bin.path }}"
+    state: link
+
+- name: Check occupied mountpoint handling
+  ansible.builtin.include_role:
+    name: zfs_pools
+    tasks_from: bulk_node_dataset
+  vars:
+    zfs_pools_bulk_pool_name: tank
+    zfs_pools_bulk_node_dataset_full_name: tank/local/child
+    zfs_pools_bulk_node_dataset:
+      name: child
+      quota: 1G
+      mountpoint: "{{ test_path }}"
+  loop:
+    - "{{ test_bin.path }}"
+    - "{{ test_bin.path }}/writes"
+    - "{{ test_bin.path }}/link"
+  loop_control:
+    loop_var: test_path
+
+- name: Read storage writes after unsafe mountpoints
+  ansible.builtin.slurp:
+    src: "{{ test_bin.path }}/writes"
+  register: test_mount_writes
+
+- name: Require no changes for nonempty directories, files or links
+  ansible.builtin.assert:
+    that:
+      - not zfs_pools_bulk_dataset_target_safe
+      - test_mount_writes.content == ''

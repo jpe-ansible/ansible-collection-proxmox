@@ -1,0 +1,45 @@
+---
+- name: Create an isolated ZFS test directory
+  ansible.builtin.tempfile:
+    state: directory
+  register: test_zfs
+
+- name: Verify dataset management with stand-in commands
+  environment:
+    PATH: "{{ test_zfs.path }}:/usr/bin:/bin"
+  block:
+    - name: Test available, insufficient and missing storage
+      ansible.builtin.include_tasks: verify_adhoc_properties.yml
+      loop:
+        - {name: sufficient, available: 966367641600}
+        - {name: exact, available: 858993459200}
+        - {name: short, available: 751619276800, quota: 500G}
+        - {name: missing, missing: true}
+      loop_control:
+        loop_var: test_disk
+        label: "{{ test_disk.name }}"
+
+    - name: Exercise create-only app datasets
+      ansible.builtin.include_tasks: verify_apps_datasets.yml
+      vars:
+        zfs_pool:
+          key: tank
+          value:
+            datasets:
+              apps/existing:
+                quota: 20G
+                apps_storage_create_only: true
+                properties: {compression: zstd, mountpoint: /tank/apps/existing}
+              apps/sample-app:
+                quota: 10G
+                apps_storage_create_only: true
+                properties: {compression: zstd, mountpoint: /tank/apps/sample-app}
+              apps/sample-app/child:
+                quota: 5G
+                apps_storage_create_only: true
+                properties: {compression: zstd, mountpoint: /tank/apps/sample-app/child}
+  always:
+    - name: Remove the isolated ZFS test directory
+      ansible.builtin.file:
+        path: "{{ test_zfs.path }}"
+        state: absent

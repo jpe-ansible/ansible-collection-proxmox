@@ -1,0 +1,38 @@
+---
+argument_specs:
+  main:
+    short_description: Schedule local archives of the Proxmox cluster configuration
+    description: Install a systemd timer to archive a configuration directory and retain the newest copies.
+    options:
+      pve_config_backup_enabled:
+        description: Install and start the timer. Disable and stop it when false.
+        type: bool
+        default: false
+      pve_config_backup_source_dir:
+        description: Absolute path to the configuration directory.
+        type: path
+        default: /etc/pve
+      pve_config_backup_archive_dir:
+        description: Absolute destination outside the source tree. Required when enabled.
+        type: path
+        default: ""
+      pve_config_backup_on_calendar:
+        description: Calendar expression for the systemd timer.
+        type: str
+        default: "*-*-* 06:00:00 UTC"
+      pve_config_backup_randomized_delay_sec:
+        description: Maximum randomized start delay in seconds.
+        type: int
+        default: 1200
+      pve_config_backup_persistent:
+        description: Run a missed backup when the timer next starts.
+        type: bool
+        default: true
+      pve_config_backup_retain_count:
+        description: Positive number of local archives to keep after a successful backup.
+        type: int
+        default: 14
+      pve_config_backup_healthcheck_url:
+        description: Optional success endpoint. The job appends /fail on a tar failure.
+        type: str
+        default: ""

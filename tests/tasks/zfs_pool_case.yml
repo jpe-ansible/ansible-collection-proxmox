@@ -1,0 +1,53 @@
+---
+- name: Reset storage writes
+  ansible.builtin.copy:
+    dest: "{{ test_bin.path }}/writes"
+    content: ""
+    mode: "0600"
+
+- name: "Check {{ test_case.name }}"
+  vars:
+    proxmox_node_name: "{{ test_case.node | default(inventory_hostname) }}"
+  environment:
+    MISSING: "{{ test_case.missing | default(false) | ternary('yes', 'no') }}"
+    LIVE: "{{ test_case.live | default('thick') }}"
+    QUOTA: "{{ test_case.quota | default(0) | string }}"
+    CACHE: "{{ test_case.cache | default('-') }}"
+    READ_ERROR: "{{ test_case.read_error | default('') }}"
+  block:
+    - name: Apply the storage declaration
+      ansible.builtin.include_role:
+        name: zfs_pools
+      vars:
+        zfs_pools_map: "{{ test_case.pools | default({'tank': test_case.pool | default({})}) }}"
+        zfs_pools_allow_create: "{{ test_case.allow | default(false) }}"
+        zfs_pools_devices: "{{ test_case.devices | default({}) }}"
+        zfs_pools_bulk_pool_name: "{{ 'tank' if test_case.parent is defined else '' }}"
+        zfs_pools_bulk_node_parent_dataset: "{{ test_case.parent | default('') }}"
+        zfs_pools_bulk_node_dataset_specs: []
+        zfs_pools_manage_import: "{{ test_case.cache is defined }}"
+        zfs_pools_import_units: []
+        zfs_pools_vm_disk_properties: "{{ test_case.overrides | default({}) }}"
+        zfs_pools_root_findmnt_argv: [printf, "%s", "{{ test_case.root | default('ext4 /dev/root') }}"]
+
+    - name: Require acceptance only for valid inputs
+      ansible.builtin.assert:
+        that: test_case.refusal is not defined
+  rescue:
+    - name: Require the intended storage refusal
+      ansible.builtin.assert:
+        that:
+          - test_case.refusal is defined
+          - ansible_failed_task.name.startswith(test_case.refusal)
+          - ansible_failed_task.action == ('ansible.builtin.command' if test_case.read_error is defined else 'ansible.builtin.assert')
+        fail_msg: "{{ test_case.name }} failed at {{ ansible_failed_task.name }}"
+
+- name: Read attempted storage changes
+  ansible.builtin.slurp:
+    src: "{{ test_bin.path }}/writes"
+  register: test_writes
+
+- name: Check every change including the absence of writes after refusal
+  ansible.builtin.assert:
+    that: (test_writes.content | b64decode).splitlines() == test_case.writes | default([])
+    fail_msg: "{{ test_case.name }} produced {{ test_writes.content | b64decode }}"

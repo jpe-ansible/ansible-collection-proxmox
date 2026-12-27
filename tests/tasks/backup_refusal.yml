@@ -1,0 +1,22 @@
+---
+- name: Refuse unsafe backup settings
+  check_mode: true
+  block:
+    - name: Preview the backup role
+      ansible.builtin.include_role:
+        name: pve_config_backup
+      vars:
+        ansible_virtualization_type: docker
+        pve_config_backup_enabled: true
+        pve_config_backup_archive_dir: "{{ test_case.dest }}"
+        pve_config_backup_retain_count: "{{ test_case.retain | default(14) }}"
+
+    - name: Reject unexpected acceptance
+      ansible.builtin.fail:
+        msg: Unsafe backup accepted.
+  rescue:
+    - name: Require the path and retention check to fail
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.name == 'Require safe backup paths and positive retention'
+          - not ansible_failed_result.evaluated_to

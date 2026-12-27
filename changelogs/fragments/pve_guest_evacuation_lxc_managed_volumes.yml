@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.pve_guest_evacuation_lxc_managed_volumes - copy managed LXC volumes and resume verification from matching failure evidence.

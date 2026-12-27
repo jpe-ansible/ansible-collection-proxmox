@@ -1,0 +1,10 @@
+---
+- name: Converge the inert evacuation role
+  hosts: all
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    pve_guest_evacuation_evidence_dir: "{{ playbook_dir }}/fixture-evidence"
+  roles:
+    - role: pve_guest_evacuation

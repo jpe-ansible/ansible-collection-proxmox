@@ -1,0 +1,10 @@
+---
+- name: Converge the inert restore-only role
+  hosts: all
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    pve_guest_evacuation_restore_evidence_dir: "{{ playbook_dir }}/fixture-evidence"
+  roles:
+    - role: pve_guest_evacuation_restore

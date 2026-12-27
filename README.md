@@ -17,7 +17,17 @@ Ansible roles that configure and upgrade Proxmox VE nodes.
 | [node_scheduled_wake](roles/node_scheduled_wake/README.md) | Schedule IPMI wake timers for explicit targets |
 | [node_auto_poweroff](roles/node_auto_poweroff/README.md) | Schedule graceful shutdown with a local systemd timer |
 | [protected_pct_set](roles/protected_pct_set/README.md) | Runs one `pct set` and keeps the protection of the container |
+| [container_start](roles/container_start/README.md) | Start approved LXC services on their live nodes |
+| [guest_power](roles/guest_power/README.md) | Control power for one guest or a selected node |
+| [pve_bulk_data_compare](roles/pve_bulk_data_compare/README.md) | Compare frozen ZFS datasets and restore readonly properties |
+| [pve_guest_evacuation](roles/pve_guest_evacuation/README.md) | Archive a stopped guest and verify the backup |
+| [pve_guest_evacuation_restore](roles/pve_guest_evacuation_restore/README.md) | Restore one verified guest archive to explicit storage |
+| [pve_guest_evacuation_lxc_managed_volumes](roles/pve_guest_evacuation_lxc_managed_volumes/README.md) | Transfer and verify stopped LXC managed volumes |
 | [upgrade](roles/upgrade/README.md) | Upgrades one node: gates, snapshot, packages, restart, after checks |
+| [zfs_pools](roles/zfs_pools/README.md) | Reconciles ZFS datasets, exports and storage registrations |
+| [pve_notifications](roles/pve_notifications/README.md) | Manages one ntfy webhook and adds missing matchers |
+| [pve_config_backup](roles/pve_config_backup/README.md) | Archives the cluster configuration and retains recent copies |
+| [hba_storcli](roles/hba_storcli/README.md) | Checks controller drive states for passthrough |
 
 ## Install
 
@@ -61,6 +71,7 @@ To run only the gates or only the after checks, include the role with `tasks_fro
 ```shell
 ansible-galaxy collection install -r requirements.yml
 ANSIBLE_ROLES_PATH=roles ansible-playbook -i localhost, tests/site.yml
+python3 -m unittest discover -s tests -p 'test_zfs*.py'
 ```
 
 ## Tested with

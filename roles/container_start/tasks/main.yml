@@ -1,0 +1,36 @@
+---
+- name: Validate and resolve the container start allowlist
+  ansible.builtin.include_tasks: preflight.yml
+
+# Use command because a pseudo-terminal can leave a successful placement read empty.
+- name: Read live container placement from the cluster
+  ansible.builtin.command:
+    argv: [pvesh, get, /cluster/resources, --type, vm, --output-format, json]
+  delegate_to: "{{ item }}"
+  register: container_start_placement
+  loop: "{{ container_start_nodes }}"
+  changed_when: false
+  failed_when: false
+  ignore_unreachable: true
+  when: container_start_services | length > 0
+
+- name: Parse the first placement answer
+  ansible.builtin.include_tasks: parse_placement.yml
+  when: container_start_services | length > 0
+
+- name: Assert a node answered the placement read
+  ansible.builtin.assert:
+    that:
+      - container_start_live | length > 0
+    fail_msg: >-
+      No node in {{ container_start_nodes }} answered /cluster/resources; no
+      container was started.
+  when: container_start_services | length > 0
+
+- name: Start and verify explicitly approved containers
+  ansible.builtin.include_tasks: start.yml
+  loop: "{{ container_start_resolved }}"
+  loop_control:
+    loop_var: container_start_target
+    label: "{{ container_start_target.key }}"
+  when: container_start_services | length > 0

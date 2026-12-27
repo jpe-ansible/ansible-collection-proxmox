@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.pve_guest_evacuation_restore - restore a verified archive onto an unused guest ID and record the stopped target.

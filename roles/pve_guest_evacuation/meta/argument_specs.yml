@@ -1,0 +1,65 @@
+---
+argument_specs:
+  main:
+    short_description: Archive a stopped guest and verify the backup
+    description: Archive one guest to shared storage and record verified evidence.
+    options:
+      pve_guest_evacuation_enabled:
+        description: Enable evacuation of one guest.
+        type: bool
+        default: false
+      pve_guest_evacuation_phase:
+        description: Only the archive phase is supported.
+        type: str
+        default: archive
+      pve_guest_evacuation_source_node:
+        description: Source inventory key required when enabled.
+        type: str
+      pve_guest_evacuation_target_node:
+        description: Distinct destination inventory key required when enabled.
+        type: str
+      pve_guest_evacuation_staging_host:
+        description: Inventory key of the host holding the evidence records.
+        type: str
+      pve_guest_evacuation_evidence_dir:
+        description: Absolute directory for evidence on the staging host.
+        type: path
+        default: ""
+      pve_guest_evacuation_run_id:
+        description: Unique identifier for this operation.
+        type: str
+        default: ""
+      pve_guest_evacuation_source_pve_node:
+        description: Source API name derived from its proxmox_node_name or inventory key.
+        type: str
+      pve_guest_evacuation_guest_vmid:
+        description: Numeric identifier of the guest to archive.
+        type: int
+      pve_guest_evacuation_staging_storage:
+        description: Shared backup storage identifier.
+        type: str
+        default: ""
+      pve_guest_evacuation_staging_server:
+        description: Expected NFS endpoint.
+        type: str
+        default: ""
+      pve_guest_evacuation_staging_export:
+        description: Expected NFS export.
+        type: path
+        default: ""
+      pve_guest_evacuation_shutdown_timeout:
+        description: Seconds to wait for graceful shutdown before forcing a stop.
+        type: int
+        default: 180
+      pve_guest_evacuation_staging_headroom_percent:
+        description: Minimum spare capacity as a percentage of guest disk size.
+        type: int
+        default: 20
+      pve_guest_evacuation_tmpdir:
+        description: Local workspace for vzdump.
+        type: path
+        default: /var/tmp
+      pve_guest_evacuation_zstd_threads:
+        description: Compression thread count with zero selecting automatic sizing.
+        type: int
+        default: 0

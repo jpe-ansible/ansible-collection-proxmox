@@ -1,0 +1,18 @@
+---
+- name: Check the selected container
+  block:
+    - name: Evaluate the live guest list
+      ansible.builtin.include_role:
+        name: container_start
+        tasks_from: validate_identity
+      vars:
+        container_start_target: "{{ test_service }}"
+        container_start_identity_info: {proxmox_vms: "{{ test_guests }}"}
+
+    - name: Reject acceptance of an invalid guest
+      ansible.builtin.fail:
+        msg: Invalid placement was accepted.
+  rescue:
+    - name: Require refusal at the identity check
+      ansible.builtin.assert:
+        that: "ansible_failed_task.name == 'Assert one exact live LXC was found: example-agent'"

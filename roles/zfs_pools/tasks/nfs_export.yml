@@ -1,0 +1,110 @@
+---
+
+- name: "Ensure nfs-kernel-server is installed for {{ zfs_pool.key ~ '/' ~ zfs_dataset.key }}"
+  ansible.builtin.apt:
+    name: nfs-kernel-server
+    state: present
+    update_cache: true
+  tags:
+    - zfs_pools
+
+- name: "Ensure nfs-server is enabled and started for {{ zfs_pool.key ~ '/' ~ zfs_dataset.key }}"
+  ansible.builtin.systemd_service:
+    name: nfs-server
+    enabled: true
+    state: started
+  tags:
+    - zfs_pools
+
+- name: "Read current sharenfs for {{ zfs_pool.key ~ '/' ~ zfs_dataset.key }}"
+  ansible.builtin.command:
+    cmd: "zfs get -H -o value sharenfs {{ zfs_pool.key }}/{{ zfs_dataset.key }}"
+  register: zfs_pools_sharenfs_cur
+  changed_when: false
+  check_mode: false
+  tags:
+    - zfs_pools
+
+- name: "Set sharenfs for {{ zfs_pool.key ~ '/' ~ zfs_dataset.key }}"
+  ansible.builtin.command:
+    cmd: "zfs set sharenfs={{ zfs_dataset.value.nfs_export | quote }} {{ zfs_pool.key }}/{{ zfs_dataset.key }}"
+  when: zfs_pools_sharenfs_cur.stdout != (zfs_dataset.value.nfs_export | string)
+  changed_when: true
+  tags:
+    - zfs_pools
+
+# Restrict the export before granting access to the dataset root.
+- name: "Read the dataset mountpoint for NFS export permissions on {{ zfs_pool.key ~ '/' ~ zfs_dataset.key }}"
+  ansible.builtin.command:
+    cmd: "zfs get -H -o value mountpoint {{ zfs_pool.key }}/{{ zfs_dataset.key }}"
+  register: zfs_pools_nfs_mountpoint
+  changed_when: false
+  check_mode: false
+  when: zfs_dataset.value.nfs_export_permissions | default(none) is not none
+  tags:
+    - zfs_pools
+
+- name: "Read the dataset mounted state for NFS export permissions on {{ zfs_pool.key ~ '/' ~ zfs_dataset.key }}"
+  ansible.builtin.command:
+    cmd: "zfs get -H -o value mounted {{ zfs_pool.key }}/{{ zfs_dataset.key }}"
+  register: zfs_pools_nfs_mounted
+  changed_when: false
+  check_mode: false
+  when: zfs_dataset.value.nfs_export_permissions | default(none) is not none
+  tags:
+    - zfs_pools
+
+- name: "Inspect the dataset mountpoint for NFS export permissions on {{ zfs_pool.key ~ '/' ~ zfs_dataset.key }}"
+  ansible.builtin.stat:
+    path: "{{ zfs_pools_nfs_mountpoint.stdout | trim }}"
+    follow: false
+  register: zfs_pools_nfs_mountpoint_stat
+  # Check mode skips the property step that mounts a new dataset; the real run validates it.
+  when:
+    - zfs_dataset.value.nfs_export_permissions | default(none) is not none
+    - not (ansible_check_mode and zfs_pools_nfs_mounted.stdout | trim != 'yes')
+  tags:
+    - zfs_pools
+
+- name: "Validate NFS export permissions for {{ zfs_pool.key ~ '/' ~ zfs_dataset.key }}"
+  ansible.builtin.assert:
+    that:
+      - zfs_dataset.value.nfs_export_permissions is mapping
+      - zfs_dataset.value.nfs_export_permissions.owner is defined
+      - zfs_dataset.value.nfs_export_permissions.owner is not none
+      - zfs_dataset.value.nfs_export_permissions.owner | string | trim | length > 0
+      - zfs_dataset.value.nfs_export_permissions.group is defined
+      - zfs_dataset.value.nfs_export_permissions.group is not none
+      - zfs_dataset.value.nfs_export_permissions.group | string | trim | length > 0
+      - zfs_dataset.value.nfs_export_permissions.mode is defined
+      - zfs_dataset.value.nfs_export_permissions.mode | string is match('^[0-7]{4}$')
+      - zfs_pools_nfs_mountpoint.stdout | trim is match('^/')
+      - zfs_pools_nfs_mountpoint.stdout | trim != '/'
+      - zfs_pools_nfs_mounted.stdout | trim == 'yes'
+      - zfs_pools_nfs_mountpoint_stat.stat.exists
+      - zfs_pools_nfs_mountpoint_stat.stat.isdir
+      - not zfs_pools_nfs_mountpoint_stat.stat.islnk
+    fail_msg: >-
+      nfs_export_permissions must declare a mounted dataset root, explicit
+      owner and group values, and a four-digit octal mode.
+    quiet: true
+  # Check mode skips the property step that mounts a new dataset; the real run validates it.
+  when:
+    - zfs_dataset.value.nfs_export_permissions | default(none) is not none
+    - not (ansible_check_mode and zfs_pools_nfs_mounted.stdout | trim != 'yes')
+  tags:
+    - zfs_pools
+
+- name: "Set the dataset root directory permissions for NFS export on {{ zfs_pool.key ~ '/' ~ zfs_dataset.key }}"
+  ansible.builtin.file:
+    path: "{{ zfs_pools_nfs_mountpoint.stdout | trim }}"
+    state: directory
+    owner: "{{ zfs_dataset.value.nfs_export_permissions.owner }}"
+    group: "{{ zfs_dataset.value.nfs_export_permissions.group }}"
+    mode: "{{ zfs_dataset.value.nfs_export_permissions.mode }}"
+  # Check mode skips the property step that mounts a new dataset; the real run validates it.
+  when:
+    - zfs_dataset.value.nfs_export_permissions | default(none) is not none
+    - not (ansible_check_mode and zfs_pools_nfs_mounted.stdout | trim != 'yes')
+  tags:
+    - zfs_pools

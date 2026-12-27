@@ -1,0 +1,80 @@
+---
+
+- name: Normalize boolean-ish module parameter values to sysfs form
+  ansible.builtin.set_fact:
+    zfs_pools_module_params_norm: >-
+      {{ dict(
+           zfs_pools_module_params.keys() | list
+           | zip(
+               zfs_pools_module_params.values() | list
+               | map('string')
+               | map('regex_replace', '(?i)^true$', '1')
+               | map('regex_replace', '(?i)^false$', '0')
+               | list
+             )
+         ) }}
+
+- name: Render ZFS module parameters
+  ansible.builtin.template:
+    src: zfs-modprobe.conf.j2
+    dest: /etc/modprobe.d/zfs.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: zfs_pools_modprobe_render
+  # The initramfs loads ZFS before the root filesystem is mounted, so its
+  # bundled modprobe config wins over this file unless it is regenerated.
+  notify: Refresh ZFS initramfs and Proxmox ESPs
+  when: zfs_pools_module_params_norm | length > 0
+
+- name: Force a ZFS initramfs refresh when requested
+  ansible.builtin.debug:
+    msg: >-
+      Refreshing the initramfs because zfs_pools_force_initramfs_refresh is enabled.
+  changed_when: true
+  notify: Refresh ZFS initramfs and Proxmox ESPs
+  when: zfs_pools_force_initramfs_refresh | bool
+
+- name: Read current runtime values
+  ansible.builtin.slurp:
+    src: "/sys/module/zfs/parameters/{{ item.key }}"
+  loop: "{{ zfs_pools_module_params_norm | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: zfs_pools_runtime_params
+  failed_when: false
+  changed_when: false
+
+# sysfs cannot accept an atomic file replacement.
+- name: Align writable runtime values with the managed file
+  ansible.builtin.shell:
+    cmd: >-
+      echo {{ item.item.value | quote }}
+      > {{ ('/sys/module/zfs/parameters/' ~ item.item.key) | quote }}
+    executable: /bin/bash
+  loop: "{{ zfs_pools_runtime_params.results | default([], true) }}"
+  loop_control:
+    label: "{{ item.item.key }}={{ item.item.value }}"
+  when:
+    - item.content is defined
+    - (item.content | b64decode | trim) != (item.item.value | string)
+  changed_when: true
+  failed_when: false
+  register: zfs_pools_runtime_align
+
+- name: Report parameters that need a reboot to take effect
+  ansible.builtin.debug:
+    msg: >-
+      ZFS module parameter(s) written to /etc/modprobe.d/zfs.conf but NOT
+      applied to the running kernel (read-only at runtime or reload required):
+      {{ zfs_pools_runtime_align.results
+         | default([])
+         | selectattr('failed', 'defined')
+         | selectattr('failed')
+         | map(attribute='item.item.key')
+         | list }}
+      These take effect on the next reboot.
+  when:
+    - zfs_pools_runtime_align.results is defined
+    - zfs_pools_runtime_align.results
+      | selectattr('failed', 'defined') | selectattr('failed') | list | length > 0

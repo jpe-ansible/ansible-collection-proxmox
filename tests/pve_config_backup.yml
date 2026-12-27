@@ -1,0 +1,118 @@
+---
+- name: Test backup refusal, retention and recovery
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  vars_files:
+    - ../roles/pve_config_backup/defaults/main.yml
+  tasks:
+    - name: Reject an unsafe job before installing it
+      ansible.builtin.include_tasks: tasks/backup_refusal.yml
+      loop:
+        - {dest: ""}
+        - {dest: /}
+        - {dest: relative}
+        - {dest: /etc/pve/archives}
+        - {dest: /etc//pve/archives}
+        - {dest: /srv/../etc/pve}
+        - {dest: /srv/archives, retain: 0}
+        - {dest: /srv/archives, retain: -1}
+      loop_control:
+        loop_var: test_case
+
+    - name: Create an isolated archive workspace
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_backup
+
+    - name: Exercise the rendered job
+      vars:
+        pve_config_backup_source_dir: "{{ test_backup.path }}/source data"
+        pve_config_backup_archive_dir: "{{ test_backup.path }}/archives"
+        pve_config_backup_retain_count: 2
+      block:
+        - name: Create the archive directory
+          ansible.builtin.file:
+            path: "{{ pve_config_backup_archive_dir }}"
+            state: directory
+            mode: "0700"
+
+        - name: Seed two archives and an unrelated file
+          ansible.builtin.copy:
+            content: existing
+            dest: "{{ pve_config_backup_archive_dir }}/{{ item }}"
+            mode: "0600"
+          loop: [pve-etc-20000101T000000Z.tar.gz, pve-etc-20000102T000000Z.tar.gz, other.tar.gz]
+
+        - name: Render the production job
+          ansible.builtin.template:
+            src: ../roles/pve_config_backup/templates/pve_config_backup.sh.j2
+            dest: "{{ test_backup.path }}/backup"
+            mode: "0700"
+
+        - name: Require failure for a missing source
+          ansible.builtin.command:
+            argv: [bash, "{{ test_backup.path }}/backup"]
+          changed_when: false
+          register: test_missing_source
+          failed_when: test_missing_source.rc != 1 or 'FAILED' not in test_missing_source.stderr
+
+        - name: List the old archives after failure
+          ansible.builtin.find:
+            paths: "{{ pve_config_backup_archive_dir }}"
+          register: test_before
+
+        - name: Require no pruning or partial archive on failure
+          ansible.builtin.assert:
+            that:
+              - >-
+                test_before.files | map(attribute='path') | map('basename') | sort ==
+                ['other.tar.gz', 'pve-etc-20000101T000000Z.tar.gz', 'pve-etc-20000102T000000Z.tar.gz']
+
+        - name: Create a configuration source
+          ansible.builtin.file:
+            path: "{{ pve_config_backup_source_dir }}"
+            state: directory
+            mode: "0700"
+
+        - name: Supply a configuration file
+          ansible.builtin.copy:
+            content: recoverable
+            dest: "{{ pve_config_backup_source_dir }}/config"
+            mode: "0600"
+
+        - name: Archive and prune
+          ansible.builtin.command:
+            argv: [bash, "{{ test_backup.path }}/backup"]
+          changed_when: true
+
+        - name: List the retained files
+          ansible.builtin.find:
+            paths: "{{ pve_config_backup_archive_dir }}"
+          register: test_after
+
+        - name: Verify only the oldest archive was pruned
+          ansible.builtin.assert:
+            that:
+              - test_after.matched == 3
+              - >-
+                (test_after.files | map(attribute='path') | map('basename') | sort)[:2] ==
+                ['other.tar.gz', 'pve-etc-20000102T000000Z.tar.gz']
+              - (test_after.files | sort(attribute='path') | last).mode == '0600'
+
+        - name: Extract the archived configuration to standard output
+          ansible.builtin.command:
+            argv: [tar, xOzf, "{{ test_after.files | map(attribute='path') | sort | last }}", "source data/config"]
+          changed_when: false
+          register: test_restore
+
+        - name: Verify the recovered contents
+          ansible.builtin.assert:
+            that: test_restore.stdout == 'recoverable'
+      always:
+        - name: Remove the isolated archive workspace
+          ansible.builtin.file:
+            path: "{{ test_backup.path }}"
+            state: absent

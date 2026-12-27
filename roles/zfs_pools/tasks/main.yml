@@ -1,0 +1,290 @@
+---
+
+- name: Require nonempty pool and node names
+  ansible.builtin.assert:
+    that:
+      - item is string and item is match('^[a-zA-Z][a-zA-Z0-9_.:-]*$')
+      - proxmox_node_name | default(inventory_hostname) is string
+      - proxmox_node_name | default(inventory_hostname) | trim | length > 0
+    quiet: true
+  loop: "{{ zfs_pools_map.keys() | list }}"
+  tags:
+    - zfs_pools
+    - zfs_bulk_node_datasets
+
+- name: Initialize ZFS dataset quota declaration issues
+  ansible.builtin.set_fact:
+    zfs_pools_dataset_quota_issues: []
+  tags:
+    - zfs_pools
+
+- name: Collect ZFS datasets without an explicit quota
+  ansible.builtin.set_fact:
+    zfs_pools_dataset_quota_issues: >-
+      {{
+        zfs_pools_dataset_quota_issues
+        + (
+            item.value.datasets | default({}) | dict2items
+            | rejectattr('value.quota', 'defined')
+            | map(attribute='key')
+            | map('regex_replace', '^', item.key ~ '/')
+            | list
+          )
+        + (
+            item.value.datasets | default({}) | dict2items
+            | selectattr('value.quota', 'defined')
+            | selectattr('value.quota', 'in', [none, ''])
+            | map(attribute='key')
+            | map('regex_replace', '^', item.key ~ '/')
+            | list
+          )
+      }}
+  loop: "{{ zfs_pools_map | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  tags:
+    - zfs_pools
+
+- name: Assert all declared ZFS datasets specify a quota
+  ansible.builtin.assert:
+    that:
+      - zfs_pools_dataset_quota_issues | length == 0
+    fail_msg: >-
+      Every declared ZFS dataset must specify a quota size or the explicit
+      string 'none'. Invalid declarations: {{ zfs_pools_dataset_quota_issues | join(', ') }}
+    quiet: true
+  tags:
+    - zfs_pools
+
+- name: Manage ZFS kernel module parameters
+  ansible.builtin.import_tasks: module_params.yml
+  when: ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - zfs_pools
+    - zfs_module_params
+
+- name: Manage ZFS root dataset headroom
+  ansible.builtin.import_tasks: root_reservation.yml
+  when: ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - zfs_pools
+    - zfs_root_reservation
+
+- name: Check which declared ZFS pools exist
+  ansible.builtin.command:
+    cmd: "zpool list -H -o name {{ item.key }}"
+  register: zfs_pools_existing
+  changed_when: false
+  check_mode: false
+  failed_when: zfs_pools_existing.rc not in [0, 1]
+  loop: "{{ zfs_pools_map | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - zfs_pools
+    - zfs_bulk_node_datasets
+
+- name: Build set of present pools
+  ansible.builtin.set_fact:
+    zfs_pools_present: >-
+      {{
+        zfs_pools_existing.results | default([])
+        | selectattr('rc', 'defined')
+        | selectattr('rc', 'equalto', 0)
+        | map(attribute='item.key') | list
+      }}
+  when: ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - zfs_pools
+    - zfs_bulk_node_datasets
+
+- name: Require devices before creating a missing pool
+  ansible.builtin.assert:
+    that:
+      - zfs_pools_create_devices is sequence and zfs_pools_create_devices is not string and zfs_pools_create_devices is not mapping
+      - zfs_pools_create_devices | length > 0
+      - zfs_pools_create_devices | reject('string') | list | length == 0
+      - zfs_pools_create_devices | reject('match', '^(?!-)\S+$') | list | length == 0
+    fail_msg: Supply an explicit list of devices for each missing pool selected for creation.
+  vars:
+    zfs_pools_create_devices: "{{ zfs_pools_devices[item.key] | default([]) }}"
+  loop: "{{ zfs_pools_map | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when:
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - item.key not in zfs_pools_present
+    - zfs_pools_allow_create | bool
+    - item.value.register | default(true) | bool or zfs_pools_create_devices | length > 0
+  tags:
+    - zfs_pools
+
+- name: Create missing pools (opt-in, guarded by zfs_pools_allow_create + devices)
+  ansible.builtin.command:
+    cmd: >-
+      zpool create -o ashift=12 {{ item.key }}
+      {{ item.value.raid | default('') }}
+      {{ zfs_pools_devices[item.key] | default([]) | join(' ') }}
+  loop: "{{ zfs_pools_map | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when:
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - item.key not in zfs_pools_present
+    - zfs_pools_allow_create | bool
+    - zfs_pools_devices[item.key] | default([]) | length > 0
+  changed_when: true
+  register: zfs_pools_created
+  tags:
+    - zfs_pools
+
+# Continue with dataset creation and registration in the same run.
+- name: Add newly-created pools to the present set
+  ansible.builtin.set_fact:
+    zfs_pools_present: >-
+      {{
+        (zfs_pools_present | default([]))
+        + (
+            zfs_pools_created.results | default([])
+            | selectattr('changed', 'defined')
+            | selectattr('changed', 'equalto', true)
+            | map(attribute='item.key') | list
+          )
+      }}
+  when: ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - zfs_pools
+    - zfs_bulk_node_datasets
+
+- name: Assert registerable pools exist (creation is a commissioning step)
+  ansible.builtin.assert:
+    that:
+      - item.key in zfs_pools_present or zfs_pools_allow_create | bool
+    fail_msg: >-
+      ZFS pool '{{ item.key }}' does not exist on {{ inventory_hostname }} and
+      zfs_pools_allow_create is false. Create it during host commissioning
+      (zpool create with the correct by-id devices), or set
+      zfs_pools_allow_create + zfs_pools_devices.{{ item.key }} in inventory.
+  loop: "{{ zfs_pools_map | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when:
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - item.value.register | default(true) | bool
+  tags:
+    - zfs_pools
+
+- name: Declare boot-time import policy for the present pools
+  ansible.builtin.import_tasks: import_policy.yml
+  when:
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - zfs_pools_manage_import | bool
+  tags:
+    - zfs_pools
+    - zfs_import_policy
+
+- name: Manage pool-level properties and assert topology
+  ansible.builtin.include_tasks: pool_properties.yml
+  loop: "{{ zfs_pools_map | dict2items }}"
+  loop_control:
+    loop_var: zfs_pool
+    label: "{{ zfs_pool.key }}"
+  when:
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - zfs_pool.key in zfs_pools_present
+  tags:
+    - zfs_pools
+    - zfs_pool_properties
+
+- name: Manage node-local datasets on the declared bulk pool
+  ansible.builtin.import_tasks: bulk_node_datasets.yml
+  when:
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - zfs_pools_bulk_pool_name | length > 0
+    - zfs_pools_bulk_pool_name in (zfs_pools_present | default([]))
+  tags:
+    - zfs_pools
+    - zfs_bulk_node_datasets
+
+- name: Manage datasets for each present pool
+  ansible.builtin.include_tasks: datasets.yml
+  loop: "{{ zfs_pools_map | dict2items }}"
+  loop_control:
+    loop_var: zfs_pool
+    label: "{{ zfs_pool.key }}"
+  when:
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - zfs_pool.key in zfs_pools_present
+  tags:
+    - zfs_pools
+
+- name: Reconcile ad-hoc VM disk property overrides
+  ansible.builtin.include_tasks: vm_disk_properties.yml
+  loop: "{{ zfs_pools_vm_disk_properties | dict2items }}"
+  loop_control:
+    loop_var: zfs_pools_vmdisk
+    label: "{{ zfs_pools_vmdisk.key }}"
+  when: ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+  tags:
+    - zfs_pools
+    - zfs_vm_disk_properties
+
+- name: Check existing Proxmox storage registrations
+  ansible.builtin.command:
+    cmd: "pvesh get /storage/{{ item.key }} --output-format json"
+  register: zfs_pools_pvesm_check
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  loop: "{{ zfs_pools_map | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when:
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - item.key in zfs_pools_present
+    - item.value.register | default(true) | bool
+  tags:
+    - zfs_pools
+
+- name: Register pools as Proxmox ZFS storage (node-scoped)
+  ansible.builtin.command:
+    cmd: >-
+      pvesm add zfspool {{ item.item.key }} -pool {{ item.item.key }}
+      -content {{ item.item.value.content | default(['images', 'rootdir']) | join(',') }}
+      -nodes {{ proxmox_node_name | default(inventory_hostname) }}
+      -sparse {{ 1 if item.item.value.sparse | default(false) else 0 }}
+  loop: "{{ zfs_pools_pvesm_check.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.key | default('') }}"
+  when:
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - item.rc is defined
+    - item.rc != 0
+  changed_when: true
+  tags:
+    - zfs_pools
+
+# Existing storage also needs reconciliation when the declaration changes.
+- name: Reconcile sparse on existing pool storage registrations
+  ansible.builtin.command:
+    cmd: >-
+      pvesm set {{ item.item.key }}
+      -sparse {{ 1 if item.item.value.sparse | default(false) else 0 }}
+  loop: "{{ zfs_pools_pvesm_check.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.key | default('') }}"
+  vars:
+    # pvesh omits `sparse` entirely when it is off, so absent means 0.
+    zfs_pools_pool_live_sparse: >-
+      {{ (item.stdout | default('{}') | from_json).sparse | default(0) | int }}
+    zfs_pools_pool_want_sparse: "{{ 1 if item.item.value.sparse | default(false) else 0 }}"
+  when:
+    - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
+    - item.rc is defined
+    - item.rc == 0
+    - item.item.value.sparse is defined
+    - zfs_pools_pool_live_sparse | int != zfs_pools_pool_want_sparse | int
+  changed_when: true
+  tags:
+    - zfs_pools

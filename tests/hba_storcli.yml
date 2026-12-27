@@ -1,0 +1,64 @@
+---
+- name: Test physical drive passthrough
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    ansible_virtualization_type: kvm
+    hba_storcli_binary_search_paths: ["{{ test_bin.path }}/perccli64"]
+  tasks:
+    - name: Prepare controller commands
+      ansible.builtin.tempfile:
+        state: directory
+      register: test_bin
+
+    - name: Check controller responses
+      environment:
+        PATH: "{{ test_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Supply the PCI and drive commands
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_commands:
+              lspci: |
+                test "$*" = '-n -d 1000::0104' || exit 1
+                echo controller
+              perccli64: |
+                test "$*" = '/c0 /eall/sall show J' || exit 1
+                printf '{"Controllers":[{"Response Data":{"Drive Information":[{"State":"%s"}]}}]}' "$DRIVE_STATE"
+
+        - name: Accept a passthrough disk
+          ansible.builtin.include_role:
+            name: hba_storcli
+            apply:
+              environment:
+                DRIVE_STATE: JBOD
+
+        - name: Confirm the controller actually returned a disk
+          ansible.builtin.assert:
+            that: hba_storcli_drive_query.stdout is search('JBOD')
+
+        - name: Reject a virtual disk
+          block:
+            - name: Present a non-passthrough disk
+              ansible.builtin.include_role:
+                name: hba_storcli
+                apply:
+                  environment:
+                    DRIVE_STATE: Onln
+
+            - name: Fail on acceptance of a virtual disk
+              ansible.builtin.fail:
+                msg: Accepted a non-passthrough disk.
+          rescue:
+            - name: Confirm the drive check rejected the disk
+              ansible.builtin.assert:
+                that:
+                  - ansible_failed_task.name == 'Fail the converge if any drive is not true passthrough'
+                  - "'Onln' in ansible_failed_result.msg"
+      always:
+        - name: Remove controller commands
+          ansible.builtin.file:
+            path: "{{ test_bin.path }}"
+            state: absent

@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.guest_power - validate power requests and verify guest state on the selected node.

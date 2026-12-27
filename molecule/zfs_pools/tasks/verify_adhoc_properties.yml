@@ -1,0 +1,71 @@
+---
+- name: Supply the disk state and record command arguments
+  ansible.builtin.copy:
+    dest: "{{ test_zfs.path }}/zfs"
+    mode: "0700"
+    content: |
+      #!/bin/sh
+      printf '%s\n' "$*" >> "{{ test_zfs.path }}/disk.log"
+      case "$1" in
+        list)
+          if [ "{{ test_disk.missing | default(false) | ternary('yes', 'no') }}" = yes ]; then
+            echo 'dataset does not exist' >&2
+            exit 1
+          fi ;;
+        get)
+          case "$5" in
+            used) echo 107374182400 ;;
+            available) echo {{ test_disk.available | default(0) }} ;;
+            *) echo 0 ;;
+          esac ;;
+      esac
+
+- name: Reset the disk log
+  ansible.builtin.copy:
+    dest: "{{ test_zfs.path }}/disk.log"
+    content: ""
+    mode: "0600"
+
+- name: Reset recorded decisions
+  ansible.builtin.set_fact:
+    zfs_pools_vmdisk_missing: []
+    zfs_pools_reservation_deferred: []
+
+- name: Apply requested disk properties
+  ansible.builtin.include_role:
+    name: zfs_pools
+    tasks_from: vm_disk_properties
+  vars:
+    zfs_pools_vmdisk:
+      key: tank/parent/disk
+      value: "{{ {'reservation': '900G'} | combine({'quota': test_disk.quota} if test_disk.quota is defined else {}) }}"
+
+- name: Read the disk log
+  ansible.builtin.slurp:
+    src: "{{ test_zfs.path }}/disk.log"
+  register: test_disk_log
+
+- name: Check every read and write and the recorded decision
+  ansible.builtin.assert:
+    that:
+      - (test_disk_log.content | b64decode).splitlines() == expected
+      - zfs_pools_vmdisk_missing == (['tank/parent/disk'] if test_disk.missing | default(false) else [])
+      - zfs_pools_reservation_deferred == ([shortfall] if test_disk.name == 'short' else [])
+  vars:
+    probe: [list -H -o name tank/parent/disk]
+    reads:
+      - get -H -o value reservation tank/parent/disk
+    space:
+      - get -Hp -o value used tank/parent/disk
+      - get -Hp -o value available tank/parent
+    expected: >-
+      {{ probe if test_disk.missing | default(false) else
+         probe + reads + ['get -H -o value quota tank/parent/disk'] + space + ['set quota=500G tank/parent/disk']
+         if test_disk.name == 'short' else
+         probe + reads + space + ['set reservation=900G tank/parent/disk'] }}
+    shortfall:
+      dataset: tank/parent/disk
+      reservation: 900G
+      needed_bytes: 858993459200
+      available_bytes: 751619276800
+      shortfall_bytes: 107374182400

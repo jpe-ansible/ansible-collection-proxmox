@@ -1,0 +1,17 @@
+---
+- name: Test a refused service selection
+  block:
+    - name: Resolve the request
+      ansible.builtin.include_role:
+        name: container_start
+        tasks_from: preflight
+      vars:
+        container_start_services: "{{ test_case.services }}"
+
+    - name: Reject acceptance of an invalid selection
+      ansible.builtin.fail:
+        msg: Invalid service selection was accepted.
+  rescue:
+    - name: Require the intended refusal
+      ansible.builtin.assert:
+        that: ansible_failed_task.name == test_case.refusal
