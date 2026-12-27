@@ -22,3 +22,6 @@
 
 - name: Verify physical drive passthrough
   ansible.builtin.import_playbook: hba_storcli.yml
+
+- name: Verify configuration backup retention and recovery
+  ansible.builtin.import_playbook: pve_config_backup.yml

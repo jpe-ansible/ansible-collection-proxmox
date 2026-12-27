@@ -1,0 +1,9 @@
+---
+pve_config_backup_enabled: false
+pve_config_backup_source_dir: /etc/pve
+pve_config_backup_archive_dir: ""
+pve_config_backup_on_calendar: "*-*-* 06:00:00 UTC"
+pve_config_backup_randomized_delay_sec: 1200
+pve_config_backup_persistent: true
+pve_config_backup_retain_count: 14
+pve_config_backup_healthcheck_url: ""

@@ -1,0 +1,7 @@
+---
+# Reload systemd so it picks up the freshly written unit files. Skipped under
+# Docker (molecule), where systemd is not PID 1.
+- name: Reload systemd for configuration backups
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: ansible_facts.virtualization_type | default(ansible_virtualization_type | default('')) != 'docker'
