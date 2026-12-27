@@ -19,3 +19,6 @@
 
 - name: Verify routine quorum headroom
   ansible.builtin.import_playbook: quorum_guard.yml
+
+- name: Verify physical drive passthrough
+  ansible.builtin.import_playbook: hba_storcli.yml
