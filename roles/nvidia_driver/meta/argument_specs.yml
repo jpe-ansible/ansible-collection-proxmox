@@ -1,6 +1,110 @@
 ---
 argument_specs:
   main:
+    short_description: Install and verify the NVIDIA driver for the selected kernel
+    description: Check PCI hardware and DKMS, manage boot units and optionally build CUDA tools.
+    options:
+      nvidia_driver_enabled:
+        description: Opt in to installing the driver.
+        type: bool
+        default: false
+      nvidia_driver_pci_vendor_id:
+        description: PCI vendor ID to require before installation.
+        type: str
+        default: "10de"
+      nvidia_driver_repo_uri:
+        description: Flat apt repository for the detected Debian major version.
+        type: str
+      nvidia_driver_repo_key_url:
+        description: Public signing key for the detected Debian release.
+        type: str
+      nvidia_driver_version:
+        description: Exact driver version to pin.
+        type: str
+        default: "595.91.07"
+      nvidia_driver_kernel_version:
+        description: Kernel release for headers and DKMS verification.
+        type: str
+        default: "{{ ansible_kernel }}"
+      nvidia_driver_apt_cache_valid_time:
+        description: Maximum age of apt metadata in seconds.
+        type: int
+        default: 0
+      nvidia_driver_packages:
+        description: Pinning package and driver packages.
+        type: list
+        elements: str
+      nvidia_driver_packages_extra:
+        description: Optional host and tool packages.
+        type: list
+        elements: str
+        default: []
+      nvidia_driver_dkms_versions_to_remove:
+        description: Explicit module releases to remove from all kernels.
+        type: list
+        elements: str
+        default: []
+      nvidia_driver_gpu_burn_enabled:
+        description: Build GPU Burn.
+        type: bool
+        default: false
+      nvidia_driver_gpu_burn_version:
+        description: Pinned GPU Burn revision.
+        type: str
+        default: 0d19c94dcb2e9b6858b7586a4c327674cd67113b
+      nvidia_driver_gpu_burn_compute:
+        description: CUDA compute capability.
+        type: str
+        default: "75"
+      nvidia_driver_gpu_burn_cuda_path:
+        description: CUDA toolkit root for both tools.
+        type: path
+        default: /usr/local/cuda
+      nvidia_driver_gpu_burn_dir:
+        description: GPU Burn build and source directory.
+        type: path
+        default: /opt/gpu-burn
+      nvidia_driver_nvbandwidth_enabled:
+        description: Build nvbandwidth.
+        type: bool
+        default: false
+      nvidia_driver_nvbandwidth_version:
+        description: Pinned nvbandwidth revision.
+        type: str
+        default: 96b7eede230ed274be8ece738234d464c2a79d4b
+      nvidia_driver_nvbandwidth_dir:
+        description: Directory for nvbandwidth sources and build.
+        type: path
+        default: /opt/nvbandwidth
+      nvidia_driver_header_packages:
+        description: Header packages for the selected kernel.
+        type: list
+        elements: str
+      nvidia_driver_blacklist_nouveau:
+        description: Block nouveau at boot and regenerate the initramfs.
+        type: bool
+        default: true
+      nvidia_driver_persistenced_enabled:
+        description: Enable driver persistence.
+        type: bool
+        default: true
+      nvidia_driver_device_nodes_unit_enabled:
+        description: Install the device creation unit.
+        type: bool
+        default: true
+      nvidia_driver_device_nodes_unit_name:
+        description: Unit name for device creation.
+        type: str
+        default: nvidia-device-nodes.service
+      nvidia_driver_graphics_clock_max_mhz:
+        description: Optional positive graphics clock ceiling in MHz.
+        type: int
+        default: null
+      nvidia_driver_power_limit_w:
+        description: Optional board power cap in watts.
+        type: int
+        default: null
+  upgrade:
     short_description: Install one exact version of the open kernel driver
     description:
       Installs one exact driver version with DKMS, keeps the free driver away from the card, and creates the device nodes at boot.

@@ -1,0 +1,23 @@
+---
+- name: Require a driver refusal
+  vars:
+    ansible_virtualization_type: "{{ 'docker' if driver_case.report == 'docker' else 'kvm' }}"
+    nvidia_driver_enabled: "{{ driver_case.report != 'disabled' }}"
+    nvidia_driver_lsmod: {stdout: "{{ driver_case.report }}"}
+    nvidia_driver_graphics_clock_max_mhz: "{{ driver_case.clock | default(1000) }}"
+    nvidia_driver_packages: "{{ ['nvidia-open=1'] if driver_case.report == 'unpinned' else ['nvidia-open'] }}"
+  block:
+    - name: Exercise a read-only driver check
+      ansible.builtin.include_role:
+        name: nvidia_driver
+        tasks_from: "{{ driver_case.entry }}"
+
+    - name: Reject unexpected acceptance
+      ansible.builtin.fail:
+        msg: Driver accepted an unsafe setting
+  rescue:
+    - name: Confirm the specific assertion
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.action == 'ansible.builtin.assert'
+          - driver_case.guard in (ansible_failed_result.results | default([ansible_failed_result]) | first).assertion

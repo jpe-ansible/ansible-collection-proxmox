@@ -1,0 +1,51 @@
+---
+- name: Add the NVIDIA apt repository
+  ansible.builtin.deb822_repository:
+    name: nvidia-cuda
+    types: deb
+    uris: "{{ nvidia_driver_repository }}"
+    suites: /
+    signed_by: "{{ nvidia_driver_repository_key }}"
+
+- name: Keep nouveau away from the card
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/blacklist-nouveau.conf
+    content: |
+      blacklist nouveau
+      options nouveau modeset=0
+    mode: "0644"
+  notify: Regenerate the initramfs
+
+# The pinning package holds every NVIDIA dependency at this version, so apt must know it first.
+- name: Pin the driver version
+  ansible.builtin.apt:
+    name: "nvidia-driver-pinning-{{ nvidia_driver_version }}"
+    update_cache: true
+
+- name: Install the kernel headers and the driver
+  ansible.builtin.apt:
+    name:
+      - "{{ nvidia_driver_headers }}"
+      - "nvidia-open={{ nvidia_driver_version }}-1"
+    allow_downgrade: true
+  notify: Regenerate the initramfs
+
+# nvidia-modprobe creates /dev/nvidia-uvm, which containers need and cannot create themselves.
+- name: Install the boot unit for device nodes and power limit
+  ansible.builtin.template:
+    src: nvidia-boot.service.j2
+    dest: /etc/systemd/system/nvidia-boot.service
+    mode: "0644"
+
+- name: Enable the boot units
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    daemon_reload: true
+  loop:
+    - nvidia-persistenced.service
+    - nvidia-boot.service
+  when: not ansible_check_mode
+
+- name: Build the initramfs before a restart
+  ansible.builtin.meta: flush_handlers

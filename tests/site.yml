@@ -46,3 +46,6 @@
 
 - name: Verify guarded upgrades and drain choices
   ansible.builtin.import_playbook: pve_upgrade.yml
+
+- name: Verify driver hardware and settings guards
+  ansible.builtin.import_playbook: nvidia_driver.yml

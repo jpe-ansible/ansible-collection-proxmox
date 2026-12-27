@@ -69,4 +69,5 @@
 - name: Install the NVIDIA driver
   ansible.builtin.include_role:
     name: nvidia_driver
+    tasks_from: upgrade
   when: upgrade_nvidia_driver
