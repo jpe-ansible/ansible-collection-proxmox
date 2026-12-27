@@ -1,0 +1,43 @@
+---
+- name: Verify the kiosk default and empty-page guard without a display
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_facts: {service_mgr: systemd, virtualization_type: kvm, virtualization_role: guest}
+  tasks:
+    - name: Exercise the disabled default in a guest
+      ansible.builtin.include_role:
+        name: idrac_kiosk
+
+    - name: Require consoles before any package or service task
+      block:
+        - name: Enable the generated landing page with no viewers
+          ansible.builtin.include_role:
+            name: idrac_kiosk
+          vars:
+            idrac_kiosk_enabled: true
+            idrac_kiosk_data_dir: /opt/example
+
+        - name: Reject an empty landing page
+          ansible.builtin.fail:
+            msg: The kiosk accepted an empty viewer list.
+      rescue:
+        - name: Check the generated-page refusal
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Require a kiosk URL and consoles for the generated page'
+
+    - name: Render three escaped, ordered console frames
+      vars:
+        idrac_kiosk_consoles:
+          - {label: 'First & "primary"', url: 'https://host.example.com/1?a=1&b=2'}
+          - {label: Second, url: 'https://host.example.com/2'}
+          - {label: Third, url: 'https://host.example.com/3'}
+        kiosk_page: "{{ lookup('ansible.builtin.template', '../roles/idrac_kiosk/templates/index.html.j2') }}"
+      ansible.builtin.assert:
+        that:
+          - kiosk_page.count('<iframe ') == 3
+          - >-
+            'src="https://host.example.com/1?a=1&amp;b=2" title="First &amp; &#34;primary&#34;"' in kiosk_page
+          - >-
+            0 < kiosk_page.index('title="First') < kiosk_page.index('title="Second"') < kiosk_page.index('title="Third"')

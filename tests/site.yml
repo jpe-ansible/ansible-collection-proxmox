@@ -109,3 +109,6 @@
 
 - name: Verify peer trust and unreachable peer handling
   ansible.builtin.import_playbook: cluster_ssh_trust/verify_unreachable_peer_exclusion.yml
+
+- name: Verify kiosk page rendering and empty viewer refusal
+  ansible.builtin.import_playbook: idrac_kiosk.yml

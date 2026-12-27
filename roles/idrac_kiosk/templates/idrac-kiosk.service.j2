@@ -1,0 +1,22 @@
+{# Managed by Ansible (idrac_kiosk role). Do not edit on the host. #}
+[Unit]
+Description=Wayland console kiosk
+After=seatd.service systemd-user-sessions.service
+Wants=seatd.service
+# Bound restarts while the compositor owns the console input devices.
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User={{ idrac_kiosk_user }}
+# Keep the browser profile and its lock only for this session.
+RuntimeDirectory=idrac-kiosk
+Environment=XDG_RUNTIME_DIR=/run/idrac-kiosk
+Environment=WLR_RENDERER=gles2
+ExecStart=/usr/bin/cage -- /usr/bin/chromium --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --incognito --no-first-run --ignore-gpu-blocklist --user-data-dir=/run/idrac-kiosk/chromium --app={{ idrac_kiosk_url }}
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

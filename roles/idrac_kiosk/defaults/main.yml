@@ -1,0 +1,6 @@
+---
+idrac_kiosk_enabled: false
+idrac_kiosk_consoles: []
+idrac_kiosk_data_dir: /opt/idrac-kiosk
+idrac_kiosk_url: "file://{{ idrac_kiosk_data_dir }}/index.html"
+idrac_kiosk_user: kiosk
