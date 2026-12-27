@@ -1,0 +1,120 @@
+---
+- name: Verify pve_guest_evacuation safety checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    test_role: pve_guest_evacuation
+    test_cases:
+      - file: preflight_contract
+        guard: Reject unimplemented evacuation phases
+        inputs: {phase: probe}
+      - file: preflight_contract
+        guard: Require an explicitly named source, target and staging host
+        inputs: {source_node: localhost, target_node: " ", staging_host: stage}
+      - file: preflight_contract
+        guard: Validate archive invocation
+        inputs: {source_node: wrong}
+      - file: preflight_checks
+        guard: Fail when an evacuation node has ZFS snapshots
+        inputs: {snapshots: {results: [{item: target, stdout: "tank@backup"}]}}
+      - file: preflight_checks
+        guard: Fail when an evacuation node is still freeing storage
+        inputs: {freeing: {results: [{item: source, stdout_lines: ["0", "1"]}]}}
+      - file: preflight_checks
+        guard: Assert the VMID resolves exactly once on the source node
+        inputs:
+          guest_vmid: 101
+          source_node: source
+          source_pve_node: source
+          matching_resources: [{vmid: 101, node: other, type: lxc}]
+      - file: preflight_checks
+        guard: Reject a locked source guest
+        inputs: {guest_vmid: 101, config: {lock: backup}}
+      - file: preflight_checks
+        guard: Reject HA-managed guests
+        inputs: {guest_vmid: 101, ha_status: {stdout: "service ct:101 started"}}
+      - file: preflight_checks
+        guard: Reject guests with active Proxmox replication
+        inputs: {guest_vmid: 101, replication_raw: {stdout: '[{"guest":101,"disable":0}]'}}
+      - file: staging_preflight_evidence
+        guard: Assert the storage ID resolves exactly once on each node
+        inputs: {staging_storage: stage, storage_raw: {results: [{item: target, stdout: '[]'}]}}
+      - file: staging_preflight_evidence
+        guard: Assert each node uses the exact NFS staging endpoint
+        inputs:
+          staging_storage: stage
+          staging_server: selected
+          storage_raw:
+            results:
+              - item: target
+                stdout: '[{"storage":"stage","type":"nfs","server":"other"}]'
+      - file: staging_preflight_evidence
+        guard: Assert staging storage is active on both independent nodes
+        inputs: {staging_storage: stage, storage_status_raw: {results: [{item: target, stdout: '{"active":0}'}]}}
+      - file: staging_preflight_evidence
+        guard: Assert guest size plus headroom fits staging
+        inputs: {matching_resources: [{maxdisk: 100}], source_storage_status: {avail: 119}, staging_headroom_percent: 20}
+      - file: stop_and_backup
+        guard: Assert the source guest is stopped
+        inputs: {guest_vmid: 101, final_status_raw: {stdout: '{"status":"running"}'}}
+      - file: stop_and_backup
+        guard: Assert exactly one archive was added without pruning an existing archive
+        inputs: {archives_before: [original], archives_after: [new], new_archives: [new]}
+      - file: stop_and_backup
+        guard: Assert exactly one archive was added without pruning an existing archive
+        inputs: {archives_before: [], archives_after: [a, b], new_archives: [a, b]}
+      - file: verify_and_record
+        guard: Assert archive configuration was extracted
+        inputs: {archive_config: {stdout: ""}, archive_volid: sample}
+  tasks:
+    - name: Confirm the default role is inert
+      ansible.builtin.include_role:
+        name: pve_guest_evacuation
+
+    - name: Exercise the role assertions with local fixtures
+      ansible.builtin.include_tasks: tasks/guest_guards.yml
+
+    - name: Verify external resource refusals
+      ansible.builtin.include_tasks: tasks/archive_resource.yml
+      loop:
+        - {type: qemu, config: {hostpci0: device}}
+        - {type: qemu, config: {scsi0: /dev/example}}
+        - {type: lxc, config: {dev0: /dev/example}}
+        - {type: lxc, config: {mp0: "/shared,mp=/data"}}
+        - {type: lxc, config: {mp0: "pool:volume,mp=/data,backup=0"}}
+        - {type: lxc, config: {mp0: "volume,mp=/data"}}
+      loop_control:
+        loop_var: test_resource
+
+    - name: Render the verified archive record
+      ansible.builtin.set_fact:
+        test_archive: >-
+          {{ lookup('ansible.builtin.template', playbook_dir ~ '/../roles/pve_guest_evacuation/templates/evidence.json.j2') | from_json }}
+      vars:
+        pve_guest_evacuation_run_id: archive
+        pve_guest_evacuation_checkpoint: archive_verified
+        pve_guest_evacuation_guest_vmid: 101
+        pve_guest_evacuation_guest_type: lxc
+        pve_guest_evacuation_source_node: source
+        pve_guest_evacuation_target_node: target
+        pve_guest_evacuation_config: {digest: original}
+        pve_guest_evacuation_status: {status: running}
+        pve_guest_evacuation_staging_host: staging
+        pve_guest_evacuation_staging_storage: stage
+        pve_guest_evacuation_staging_server: server
+        pve_guest_evacuation_staging_export: /export
+        pve_guest_evacuation_staging_config: {}
+        pve_guest_evacuation_source_storage_status: {avail: 120}
+        pve_guest_evacuation_archives_before: [previous]
+        pve_guest_evacuation_archive: {status: verified, sha256: recorded}
+
+    - name: Check archive evidence identity and retention
+      ansible.builtin.assert:
+        that:
+          - test_archive.schema_version == 1
+          - test_archive.checkpoint == 'archive_verified'
+          - test_archive.guest.config_digest == 'original'
+          - test_archive.staging.archives_before == ['previous']
+          - test_archive.archive.sha256 == 'recorded'
