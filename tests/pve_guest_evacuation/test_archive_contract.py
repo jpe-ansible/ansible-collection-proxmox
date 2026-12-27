@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Static safety contract for the standalone archive-only evacuation role."""
 
 import re

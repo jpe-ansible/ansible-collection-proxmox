@@ -118,6 +118,7 @@ def run_zfs_dataset_identity_parser(
     return subprocess.run(
         [ansible_playbook, "-i", "localhost,", str(playbook_path)],
         cwd=tmp_path,
+        check=False,
         capture_output=True,
         text=True,
         timeout=30,
@@ -170,6 +171,7 @@ def run_canonical_endpoint_contract(
     return subprocess.run(
         [ansible_playbook, "-i", "localhost,", str(playbook)],
         cwd=tmp_path,
+        check=False,
         capture_output=True,
         text=True,
         timeout=30,

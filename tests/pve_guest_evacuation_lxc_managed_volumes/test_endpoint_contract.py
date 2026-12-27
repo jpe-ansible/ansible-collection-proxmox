@@ -30,7 +30,10 @@ def test_unequal_rsync_endpoint_requires_a_verified_canonical_fqdn() -> None:
     assert "Resolve the approved target canonical FQDN from the source" in contract
     assert "Resolve the target inventory endpoint from the source" in contract
     assert "- ahostsv4" in contract
-    assert "pve_guest_evacuation_lxc_managed_volumes_target_rsync_host\n              == pve_guest_evacuation_lxc_managed_volumes_target_rsync_canonical_fqdn" in contract
+    assert (
+        "pve_guest_evacuation_lxc_managed_volumes_target_rsync_host\n"
+        "              == pve_guest_evacuation_lxc_managed_volumes_target_rsync_canonical_fqdn"
+    ) in contract
     assert "pve_guest_evacuation_lxc_managed_volumes_canonical_fqdn_ipv4s" in contract
     assert "pve_guest_evacuation_lxc_managed_volumes_inventory_endpoint_ipv4s" in contract
     assert "| intersect(pve_guest_evacuation_lxc_managed_volumes_inventory_endpoint_ipv4s)" in contract
