@@ -1,0 +1,215 @@
+---
+- name: Verify pve_guest_evacuation_lxc_managed_volumes safety checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    test_role: pve_guest_evacuation_lxc_managed_volumes
+    test_prior:
+      schema_version: 1
+      run_id: prior
+      checkpoint: transfer_failed
+      input_archive:
+        path: /records/archive-101.json
+        run_id: archive
+        vmid: 101
+        source_config_digest: "{{ 'a' * 40 }}"
+        sha256: "{{ 'b' * 64 }}"
+      input_restore: {path: /records/restore-pending-101.json, run_id: pending, target_storage: destination}
+      source: {node: localhost, config_digest: "{{ 'a' * 40 }}", status: {status: stopped}}
+      target: {node: fixture-target, config_digest: restored, status: {status: stopped}}
+      failure: {task: Build deterministic source byte file metadata ACL xattr manifests}
+      volumes: [{key: mp0}]
+      rsync: {copy: [[copied]], checksum_dry_run: [[]]}
+    test_request:
+      source_node: localhost
+      target_node: fixture-target
+      staging_host: localhost
+      evidence_dir: /records
+      archive_run_id: archive
+      restore_run_id: pending
+      run_id: retry
+      resume_from_run_id: prior
+      resume_evidence_sha256: "{{ 'c' * 64 }}"
+      resume_evidence_actual_sha256: "{{ 'c' * 64 }}"
+      expected_vmid: 101
+      expected_config_digest: "{{ 'a' * 40 }}"
+      expected_archive_sha256: "{{ 'b' * 64 }}"
+      target_storage: destination
+      target_rsync_host: destination
+      rsync_identity_file: /root/identity
+      rsync_known_hosts_file: /root/known_hosts
+      archive_evidence_path: /records/archive-101.json
+      restore_evidence_path: /records/restore-pending-101.json
+      result_evidence_path: /records/managed-volumes-retry-101.json
+      resume_evidence: "{{ test_prior }}"
+      restore_evidence:
+        checkpoint: restore_pending_managed_mount_copy
+        restore_run_id: pending
+        input_archive_evidence:
+          archive_run_id: archive
+          vmid: 101
+          type: lxc
+          source_config_digest: "{{ 'a' * 40 }}"
+          archive_sha256: "{{ 'b' * 64 }}"
+        target: {config_digest: restored, node: fixture-target, storage: destination}
+      archive_evidence:
+        schema_version: 1
+        checkpoint: archive_verified
+        run_id: archive
+        guest: {vmid: 101, type: lxc, source_node: localhost, target_node: fixture-target, config_digest: "{{ 'a' * 40 }}"}
+        archive: {sha256: "{{ 'b' * 64 }}"}
+    test_paths:
+      results:
+        - {item: result.json, stat: {exists: true}}
+        - {item: result.json.tmp, stat: {exists: true}}
+    test_stopped:
+      source_config: {digest: original}
+      expected_config_digest: original
+      source_status: {status: stopped}
+      target_status: {status: stopped}
+      target_config: {digest: restored}
+      restore_evidence: {target: {config_digest: restored}}
+    test_cases:
+      - file: preflight_contract
+        guard: Require an explicitly named source, target and staging host
+        inputs: {source_node: localhost, target_node: " ", staging_host: stage}
+      - file: preflight_contract
+        guard: Validate the exact managed-volume transfer invocation
+        inputs: "{{ test_request | combine({'resume_evidence_sha256': ''}) }}"
+      - file: preflight_contract
+        guard: Validate the exact managed-volume transfer invocation
+        inputs: "{{ test_request | combine({'run_id': 'prior'}) }}"
+      - file: preflight_contract
+        guard: Validate the exact managed-volume transfer invocation
+        inputs: "{{ test_request | combine({'rsync_identity_file': '/tmp/identity'}) }}"
+      - file: preflight_contract
+        guard: Validate the exact managed-volume transfer invocation
+        inputs: "{{ test_request }}"
+        accept: true
+      - file: preflight_contract
+        guard: Require the literal inventory endpoint or its verified canonical FQDN
+        inputs: {target_node: fixture-target, target_rsync_host: alternate, target_rsync_canonical_fqdn: ""}
+      - file: evidence_preflight
+        guard: Require a root-only non-symlink staging evidence directory
+        inputs: {evidence_dir: /records, evidence_dir_stat: {stat: {exists: true, isdir: true, islnk: true}}}
+      - file: evidence_preflight
+        guard: Require a root-only non-symlink staging evidence directory
+        inputs: {evidence_dir: /records, evidence_dir_stat: {stat: {exists: true, isdir: true, pw_name: root, gr_name: root, mode: "0750"}}}
+      - file: evidence_preflight
+        guard: Require unused immutable managed-volume evidence paths
+        inputs: {evidence_paths: "{{ test_paths }}"}
+      - file: evidence_preflight
+        guard: Require protected immutable failed-transfer evidence
+        inputs: {resume_from_run_id: prior, resume_evidence_stat: {stat: {exists: false}}}
+      - file: evidence_preflight
+        guard: Require protected immutable failed-transfer evidence
+        inputs:
+          resume_from_run_id: prior
+          resume_evidence_stat: {stat: {exists: true, isreg: true, pw_name: root, gr_name: root, mode: "0644"}}
+      - file: evidence_preflight
+        guard: Require protected immutable failed-transfer evidence
+        inputs:
+          resume_from_run_id: prior
+          resume_evidence_sha256: selected
+          resume_evidence_stat: {stat: {exists: true, isreg: true, pw_name: root, gr_name: root, mode: "0600", checksum: other}}
+      - file: evidence_preflight
+        guard: Require exact post-copy manifest failure evidence for resume
+        inputs: "{{ test_request | combine({'resume_evidence_actual_sha256': 'changed'}) }}"
+      - file: evidence_preflight
+        guard: Require exact post-copy manifest failure evidence for resume
+        inputs: "{{ test_request | combine({'resume_evidence': {'failure': {'task': 'copy'}}}, recursive=true) }}"
+      - file: evidence_preflight
+        guard: Require exact post-copy manifest failure evidence for resume
+        inputs: "{{ test_request | combine({'resume_evidence': {'rsync': {'copy': []}}}, recursive=true) }}"
+      - file: evidence_preflight
+        guard: Require exact post-copy manifest failure evidence for resume
+        inputs: "{{ test_request | combine({'resume_evidence': {'rsync': {'checksum_dry_run': [['changed']]}}}, recursive=true) }}"
+      - file: evidence_preflight
+        guard: Require exact post-copy manifest failure evidence for resume
+        inputs: "{{ test_request }}"
+        accept: true
+      - file: evidence_preflight
+        guard: Require exact verified archive and pending managed-volume restore evidence
+        inputs: "{{ test_request | combine({'restore_evidence': {'checkpoint': 'restore_verified'}}, recursive=true) }}"
+      - file: evidence_preflight
+        guard: Require exact verified archive and pending managed-volume restore evidence
+        inputs: "{{ test_request }}"
+        accept: true
+      - file: guest_state
+        guard: Require final stopped source and stopped restored target
+        inputs: "{{ test_stopped | combine({'source_status': {'status': 'running'}}) }}"
+      - file: guest_state
+        guard: Require final stopped source and stopped restored target
+        inputs: "{{ test_stopped | combine({'target_status': {'status': 'running'}}) }}"
+      - file: guest_state
+        guard: Require final stopped source and stopped restored target
+        inputs: "{{ test_stopped | combine({'target_config': {'digest': 'changed'}}) }}"
+      - file: guest_state
+        guard: Require an exact managed-volume configuration contract
+        inputs:
+          source_mount_items: [{key: mp0, value: "store:volume,mp=/data"}]
+          target_mount_items: [{key: mp0, value: "other:volume,mp=/data"}]
+          target_storage: destination
+      - file: guest_state
+        guard: Require target mounts preserve every source mount option
+        inputs: {mappings: [{key: mp0, normalized_mount_contract: "VOLUME,mp=/data,ro=1", target_config: "store:volume,mp=/data"}]}
+      - file: resolve_volumes
+        guard: Assert every resolved managed volume is a directory
+        inputs:
+          volume_stats:
+            results: [{item: {key: mp0, side: target}, stat: {exists: true, isdir: true, islnk: true}}]
+      - file: resolve_volumes
+        guard: Require resumed volume mappings to match immutable failure evidence
+        inputs: {resume_from_run_id: prior, resume_evidence: "{{ test_prior }}", dataset_mappings: [{key: mp1}]}
+      - file: transfer_gates
+        guard: Refuse transfer when either evacuation node has a snapshot
+        inputs: {snapshots: {results: [{item: target, stdout: "pool@backup"}]}}
+      - file: transfer_gates
+        guard: Refuse to overwrite any preexisting target managed-volume content
+        inputs: {target_contents: {results: [{item: {key: mp0, target_path: /data}, stdout: existing}]}}
+      - file: transfer_gates
+        guard: Require populated preserved targets for an explicit resume
+        inputs: {resume_from_run_id: prior, target_contents: {results: [{item: {key: mp0}, stdout: ""}]}}
+      - file: transfer_gates
+        guard: Require populated preserved targets for an explicit resume
+        inputs: {resume_from_run_id: prior, target_contents: {results: [{item: {key: mp0}, stdout: existing}]}}
+        accept: true
+      - file: transfer_gates
+        guard: Assert source-host rsync transport files are root-owned and protected
+        inputs:
+          transport_files:
+            results:
+              - {item: identity, stat: {isreg: true, pw_name: root, gr_name: root, mode: "0644"}}
+              - {item: known_hosts, stat: {isreg: true, pw_name: other, gr_name: root, mode: "0600"}}
+      - file: transfer_gates
+        guard: Verify reviewed target ED25519 host key contract
+        inputs: {known_host: {rc: 0, stdout_lines: [first, second]}}
+      - file: transfer_gates
+        guard: Verify reviewed target ED25519 host key contract
+        inputs: {target_rsync_host: selected, known_host: {rc: 0, stdout_lines: ["other ssh-ed25519 placeholder"]}}
+      - file: copy_and_verify
+        guard: Assert checksum dry runs have no remaining changes
+        inputs: {rsync_verify: {results: [{item: {key: mp0}, stdout: extra}]}}
+      - file: copy_and_verify
+        guard: Require exact source and target manifest equality for every volume
+        inputs:
+          source_manifests: {results: [{item: {key: mp0}, stdout: original}]}
+          target_manifests: {results: [{item: {key: mp0}, stdout: changed}]}
+      - file: write_evidence
+        guard: Refuse to overwrite managed-volume transfer evidence
+        inputs: {evidence_paths: "{{ test_paths }}"}
+  tasks:
+    - name: Confirm the default role is inert
+      ansible.builtin.include_role:
+        name: pve_guest_evacuation_lxc_managed_volumes
+
+    - name: Define the target inventory record for endpoint checks
+      ansible.builtin.add_host:
+        name: fixture-target
+        ansible_host: destination
+        ansible_connection: local
+
+    - name: Exercise the role assertions with local fixtures
+      ansible.builtin.include_tasks: tasks/guest_guards.yml

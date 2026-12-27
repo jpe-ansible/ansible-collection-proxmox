@@ -1,0 +1,55 @@
+---
+# Final, stopped-source transfer for LXC-managed mpN volumes. This role is
+# deliberately inert and never creates, removes, starts, or overwrites a CT.
+#
+# The source, target and staging hosts have NO defaults on purpose: every
+# caller must name them, so an unset value fails closed instead of silently
+# transferring against whichever node a default happened to name.
+pve_guest_evacuation_lxc_managed_volumes_enabled: false
+pve_guest_evacuation_lxc_managed_volumes_evidence_dir: ""
+pve_guest_evacuation_lxc_managed_volumes_archive_run_id: ""
+pve_guest_evacuation_lxc_managed_volumes_restore_run_id: ""
+pve_guest_evacuation_lxc_managed_volumes_run_id: ""
+pve_guest_evacuation_lxc_managed_volumes_resume_from_run_id: ""
+pve_guest_evacuation_lxc_managed_volumes_resume_evidence_sha256: ""
+pve_guest_evacuation_lxc_managed_volumes_expected_vmid: null
+pve_guest_evacuation_lxc_managed_volumes_expected_config_digest: ""
+pve_guest_evacuation_lxc_managed_volumes_expected_archive_sha256: ""
+pve_guest_evacuation_lxc_managed_volumes_target_storage: ""
+
+# Proxmox NODE names for the two sides. The *_node vars above are inventory
+# keys (they are delegate_to targets and hostvars lookups); a /nodes/<x>/ API
+# path segment is a node name. Resolve one from the other so they can differ.
+pve_guest_evacuation_lxc_managed_volumes_source_pve_node: >-
+  {{ hostvars[pve_guest_evacuation_lxc_managed_volumes_source_node].proxmox_node_name
+     | default(pve_guest_evacuation_lxc_managed_volumes_source_node)
+     if pve_guest_evacuation_lxc_managed_volumes_source_node is defined else '' }}
+pve_guest_evacuation_lxc_managed_volumes_target_pve_node: >-
+  {{ hostvars[pve_guest_evacuation_lxc_managed_volumes_target_node].proxmox_node_name
+     | default(pve_guest_evacuation_lxc_managed_volumes_target_node)
+     if pve_guest_evacuation_lxc_managed_volumes_target_node is defined else '' }}
+
+# The source host owns the dedicated, reviewed transport material. The role
+# proves it is root-owned and bound to the target's inventory endpoint, or the
+# explicitly approved canonical FQDN which resolves on the source to that
+# endpoint's IPv4 address, before it invokes rsync.
+pve_guest_evacuation_lxc_managed_volumes_target_rsync_host: ""
+# Set only when the inventory endpoint cannot be used literally. This is the
+# sole approved alternate spelling; unapproved aliases and IP literals are
+# rejected.
+pve_guest_evacuation_lxc_managed_volumes_target_rsync_canonical_fqdn: ""
+pve_guest_evacuation_lxc_managed_volumes_rsync_identity_file: ""
+pve_guest_evacuation_lxc_managed_volumes_rsync_known_hosts_file: ""
+
+pve_guest_evacuation_lxc_managed_volumes_archive_evidence_path: >-
+  {{ pve_guest_evacuation_lxc_managed_volumes_evidence_dir }}/{{ pve_guest_evacuation_lxc_managed_volumes_archive_run_id }}-{{
+     pve_guest_evacuation_lxc_managed_volumes_expected_vmid }}.json
+pve_guest_evacuation_lxc_managed_volumes_restore_evidence_path: >-
+  {{ pve_guest_evacuation_lxc_managed_volumes_evidence_dir }}/restore-{{ pve_guest_evacuation_lxc_managed_volumes_restore_run_id }}-{{
+     pve_guest_evacuation_lxc_managed_volumes_expected_vmid }}.json
+pve_guest_evacuation_lxc_managed_volumes_result_evidence_path: >-
+  {{ pve_guest_evacuation_lxc_managed_volumes_evidence_dir }}/managed-volumes-{{ pve_guest_evacuation_lxc_managed_volumes_run_id }}-{{
+     pve_guest_evacuation_lxc_managed_volumes_expected_vmid }}.json
+pve_guest_evacuation_lxc_managed_volumes_resume_evidence_path: >-
+  {{ pve_guest_evacuation_lxc_managed_volumes_evidence_dir }}/managed-volumes-{{ pve_guest_evacuation_lxc_managed_volumes_resume_from_run_id }}-{{
+     pve_guest_evacuation_lxc_managed_volumes_expected_vmid }}.json
