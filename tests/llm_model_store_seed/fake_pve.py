@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Stand-in for the PVE CLIs the llm_model_store_seed removal tasks call.
 
 Run as `python3 fake_pve.py <pct|pvesh|pvesm> ...` through wrappers named like the CLIs in a scratch
@@ -21,16 +20,16 @@ from pathlib import Path
 
 STATE = Path(os.environ["FAKE_PVE_STATE"])
 LOG = Path(os.environ["FAKE_PVE_LOG"])
-state = json.loads(STATE.read_text())
+state = json.loads(STATE.read_text(encoding="utf-8"))
 
 
 def log(line):
-    with LOG.open("a") as f:
+    with LOG.open("a", encoding="utf-8") as f:
         f.write(line + "\n")
 
 
 def save():
-    STATE.write_text(json.dumps(state))
+    STATE.write_text(json.dumps(state), encoding="utf-8")
 
 
 def volid(value):
