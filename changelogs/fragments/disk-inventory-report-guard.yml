@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - jacobpevans.proxmox.pve_disk_inventory - require drive reports from targeted nodes before replacing the inventory artifact.

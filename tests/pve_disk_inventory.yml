@@ -115,26 +115,6 @@
             that:
               - pve_disk_inventory_node_drives | length == test_drives | length
 
-        - name: Read the publication guard from the role
-          ansible.builtin.set_fact:
-            test_inventory_guard: >-
-              {{ (lookup('ansible.builtin.file',
-                         playbook_dir ~ '/../roles/pve_disk_inventory/tasks/main.yml')
-                  | from_yaml | first).block
-                 | selectattr('name', 'equalto', 'Refuse to write a partial artifact')
-                 | first }}
-
-        - name: Require a single complete-target publication guard
-          ansible.builtin.assert:
-            that:
-              - test_inventory_guard.run_once | bool
-              - >-
-                'ansible_play_hosts_all' in
-                (test_inventory_guard['ansible.builtin.assert'].that | join(' '))
-              - >-
-                'pve_disk_inventory_group' in
-                (test_inventory_guard['ansible.builtin.assert'].that | join(' '))
-
         - name: Require a limited selection
           ansible.builtin.assert:
             that:
@@ -154,9 +134,33 @@
               ansible.builtin.fail:
                 msg: A limited run reached publication.
           rescue:
-            - name: Require the complete-target guard to reject the play
+            - name: Require the limited run to preserve the complete artifact
+              ansible.builtin.slurp:
+                src: "{{ pve_disk_inventory_artifact }}"
+              register: test_limited_artifact
+
+            - name: Check the complete artifact after the limited run
               ansible.builtin.assert:
-                that: ansible_failed_task.name == 'Refuse to write a partial artifact'
+                that: test_limited_artifact.content == test_published.content
+
+        - name: Publish the explicitly allowed partial inventory
+          ansible.builtin.include_role:
+            name: pve_disk_inventory
+          vars:
+            pve_disk_inventory_group: disk_inventory_fixture
+            pve_disk_inventory_allow_partial: true
+            pve_disk_inventory_exclude_types: []
+
+        - name: Read the explicitly allowed partial artifact
+          ansible.builtin.slurp:
+            src: "{{ pve_disk_inventory_artifact }}"
+          register: test_published
+
+        - name: Require the partial publication switch to remain effective
+          ansible.builtin.assert:
+            that: >-
+              (test_published.content | b64decode | from_json)
+              == {'drives': pve_disk_inventory_node_drives}
 
         - name: Replace the disk API fixture with an empty result
           ansible.builtin.copy:
@@ -177,10 +181,11 @@
                 test_empty_inventory_accepted: true
 
           rescue:
-            - name: Require the drive count assertion to reject the result
+            - name: Require the empty result to leave the artifact untouched
               ansible.builtin.assert:
                 that:
-                  - ansible_failed_task.name == 'Fail when a node reports no drives at all'
+                  - pve_disk_inventory_node_drives | length == 0
+                  - test_empty_inventory_accepted is not defined
 
         - name: Read the artifact after both refusals
           ansible.builtin.slurp:
@@ -193,8 +198,57 @@
               - test_empty_inventory_accepted is not defined
               - test_preserved.content == test_published.content
 
-      always:
-        - name: Remove the stand-in command and its fixtures
-          ansible.builtin.file:
-            path: "{{ test_bin.path }}"
-            state: absent
+- name: Refuse publication when a targeted node did not report
+  hosts: disk_inventory_fixture
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_hostname: "{{ inventory_hostname }}"
+    ansible_virtualization_type: kvm
+    pve_disk_inventory_group: disk_inventory_fixture
+    pve_disk_inventory_artifact: "{{ hostvars['localhost'].test_bin.path }}/published/drives.json"
+  environment:
+    PATH: "{{ hostvars['localhost'].test_bin.path }}:/usr/bin:/bin"
+  tasks:
+    - name: Check the inventory publication guard against a missing report
+      block:
+        - name: Change the drive fixture for the missing report case
+          ansible.builtin.copy:
+            dest: "{{ hostvars['localhost'].test_bin.path }}/drives.json"
+            content: '[{"devpath":"/dev/sdz","serial":"UNREPORTED_TEST","type":"hdd"}]'
+            mode: "0600"
+
+        - name: Collect only one of the two targeted nodes
+          ansible.builtin.include_role:
+            name: pve_disk_inventory
+          when: inventory_hostname == 'localhost'
+
+        - name: Mark a partial publication as unexpected
+          ansible.builtin.fail:
+            msg: The inventory was published without every targeted node reporting.
+      rescue:
+        - name: Check that publication stopped before writing an artifact
+          ansible.builtin.slurp:
+            src: "{{ pve_disk_inventory_artifact }}"
+          register: disk_coverage_artifact
+
+        - name: Require the unreported node to block publication
+          ansible.builtin.assert:
+            that:
+              - disk_coverage_artifact.content == hostvars['localhost'].test_published.content
+              - hostvars['localhost'].pve_disk_inventory_node_drives is defined
+              - hostvars['localhost-untargeted'].pve_disk_inventory_node_drives is not defined
+
+    # The run_once refusal also marks the other host as failed.
+    - name: Clear the expected failure
+      ansible.builtin.meta: clear_host_errors
+
+- name: Remove the disk inventory stand-in files
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Remove the disk inventory test directory
+      ansible.builtin.file:
+        path: "{{ test_bin.path }}"
+        state: absent
