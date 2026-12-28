@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - jacobpevans.proxmox.pve_upgrade - allow a failed HA status probe only when the node has no Corosync cluster configuration.
