@@ -218,6 +218,11 @@
             content: '[{"devpath":"/dev/sdz","serial":"UNREPORTED_TEST","type":"hdd"}]'
             mode: "0600"
 
+        - name: Report no drives on the other node
+          ansible.builtin.set_fact:
+            pve_disk_inventory_node_drives: []
+          when: inventory_hostname != 'localhost'
+
         - name: Collect only one of the two targeted nodes
           ansible.builtin.include_role:
             name: pve_disk_inventory
@@ -237,7 +242,7 @@
             that:
               - disk_coverage_artifact.content == hostvars['localhost'].test_published.content
               - hostvars['localhost'].pve_disk_inventory_node_drives is defined
-              - hostvars['localhost-untargeted'].pve_disk_inventory_node_drives is not defined
+              - hostvars['localhost-untargeted'].pve_disk_inventory_node_drives == []
 
     # The run_once refusal also marks the other host as failed.
     - name: Clear the expected failure

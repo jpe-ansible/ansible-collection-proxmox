@@ -41,7 +41,8 @@
             groups[pve_disk_inventory_group] | default([])
             | select('in', ansible_play_hosts_all)
             | map('extract', hostvars)
-            | rejectattr('pve_disk_inventory_node_drives', 'defined')
+            | map(attribute='pve_disk_inventory_node_drives', default=[])
+            | select('equalto', [])
             | length == 0
           - >-
             pve_disk_inventory_allow_partial | bool
