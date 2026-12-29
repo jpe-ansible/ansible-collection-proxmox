@@ -1,0 +1,6 @@
+---
+bugfixes:
+  - jacobpevans.proxmox.hardware_facts - require a report from every targeted host before writing the artifact.
+  - jacobpevans.proxmox.idrac_kiosk, jacobpevans.proxmox.pve_config_backup - accept only an absent unit when stopping it.
+  - jacobpevans.proxmox.pve_full_system_stress - keep the campaign lock when a stage does not stop.
+  - jacobpevans.proxmox.zfs_pools - stop when a pool property cannot be read.

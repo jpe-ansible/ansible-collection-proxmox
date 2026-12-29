@@ -4,10 +4,21 @@
     executable: /bin/bash
     cmd: |
       set -u
+      running=0
       for stage in {{ pve_full_system_stress_stage_order | join(' ') }}; do
         unit="pve-full-system-stress-{{ pve_full_system_stress_run_id }}-${stage}"
-        systemctl stop "${unit}.timer" "${unit}.service" >/dev/null 2>&1 || true
+        for name in "${unit}.timer" "${unit}.service"; do
+          systemctl stop "$name" >/dev/null 2>&1
+          rc=$?
+          # Exit code 5: this unit was never loaded.
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
+            echo "$name did not stop" >&2
+            running=1
+          fi
+        done
       done
+      # The lock and the scripts stay while a stage may still run.
+      [ "$running" -eq 0 ] || exit 1
       rm -f -- \
         {{ pve_full_system_stress_stage_script_path | quote }} \
         {{ pve_full_system_stress_guard_script_path | quote }}
