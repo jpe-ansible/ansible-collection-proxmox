@@ -2,6 +2,10 @@
 # Proxmox VE release this run may install.
 upgrade_release: "9.3"
 
+# Install packages and report a needed restart without restarting the node.
+# A later normal run finds packages installed since boot and restarts the node.
+upgrade_restart: true
+
 # Leave the restart to `shutdown -r +2` and end the run. For the node that hosts the
 # machine running Ansible; include the `verify` tasks once it is back.
 upgrade_reboot_deferred: false

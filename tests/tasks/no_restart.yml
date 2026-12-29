@@ -1,0 +1,110 @@
+---
+- name: Report a needed restart without restarting
+  ansible.builtin.include_role:
+    name: upgrade
+    tasks_from: restart.yml
+  vars:
+    upgrade_restart: "false"
+    upgrade_state: {cluster: [{type: node, name: node-a, local: 1}]}
+    upgrade_hold_writer: localhost
+    upgrade_wait_retries: 1
+    upgrade_wait_delay: 0
+
+- name: Require the pending restart did not call HA manager
+  ansible.builtin.assert:
+    that: test_ha == ['crm-command stop ct:1 300', 'set ct:1 --state started']
+  vars:
+    test_ha: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/ha.log').splitlines() }}"
+
+- name: Create stand-ins for the version and the boot tool
+  ansible.builtin.include_tasks: stand_ins.yml
+  vars:
+    test_commands:
+      pveversion: "echo 'pve-manager/9.3.1/abc (running kernel: 7.0.1-1-pve)'"
+      needrestart: "printf 'NEEDRESTART-%s\\n' 'KCUR: 7.0.1-1-pve' 'KEXP: 7.0.1-2-pve' 'KSTA: 1'"
+      dpkg-query: "[ -e {{ test_bin.path }}/held ] && [ \"$3\" = nvidia-driver-pinning-1.2.3 ] && printf installed"
+      proxmox-boot-tool: 'echo "$@" >> {{ test_bin.path }}/pin.log'
+
+- name: Choose the boot kernel twice without a restart
+  ansible.builtin.include_role:
+    name: upgrade
+    tasks_from: boot_kernel.yml
+  vars:
+    upgrade_restart: false
+  loop: [1, 2]
+
+- name: Write the version of another loaded driver
+  ansible.builtin.copy:
+    dest: "{{ test_bin.path }}/driver"
+    content: "1.2.3\n"
+    mode: "0644"
+
+- name: Refuse a loaded driver that no package holds
+  block:
+    - name: Look for the package
+      ansible.builtin.include_role: &hold
+        name: upgrade
+        tasks_from: driver_hold.yml
+      vars: &loaded
+        upgrade_restart: false
+        upgrade_driver_file: "{{ test_bin.path }}/driver"
+
+    - name: Report the missing refusal
+      ansible.builtin.fail:
+        msg: The run went on.
+  rescue:
+    - name: Require the refusal
+      ansible.builtin.assert:
+        that: ansible_failed_task.name == 'Require the package that holds the loaded driver at its version'
+
+- name: Install the package
+  ansible.builtin.file:
+    path: "{{ test_bin.path }}/held"
+    state: touch
+    mode: "0644"
+
+- name: Accept the held driver
+  ansible.builtin.include_role: *hold
+  vars: *loaded
+
+# The driver role would fail here, so a run without an error shows that each of its tasks is skipped.
+- name: Leave the loaded driver alone
+  ansible.builtin.include_role:
+    name: upgrade
+    tasks_from: driver.yml
+  vars:
+    upgrade_restart: false
+
+- name: Report a restart that only the driver needs
+  ansible.builtin.include_role:
+    name: upgrade
+    tasks_from: restart.yml
+  vars:
+    upgrade_restart: false
+    upgrade_nvidia_driver: true
+    upgrade_dkms_modules: []
+
+- name: Read the variables of the role
+  ansible.builtin.include_vars:
+    file: "{{ playbook_dir }}/../roles/upgrade/vars/main.yml"
+    name: test_role
+
+- name: Require the pin of the running kernel, and a restart only because of the driver
+  ansible.builtin.assert:
+    that:
+      - lookup('ansible.builtin.file', test_bin.path ~ '/pin.log').splitlines() == ['kernel pin 7.0.1-1-pve', 'refresh'] * 2
+      - test_role.upgrade_restart_needed == item
+  loop: [true, false]
+  vars:
+    upgrade_nvidia_driver: "{{ item }}"
+    upgrade_reboot_packages: []
+    upgrade_kernel_pattern: "{{ test_role.upgrade_kernel_pattern }}"
+    upgrade_driver_differs: "{{ test_role.upgrade_driver_differs }}"
+
+- name: Require the pin before the first package changes
+  ansible.builtin.assert:
+    that: "test_tasks.index('boot_kernel.yml') < test_tasks.index({'autoremove': true})"
+  vars:
+    test_tasks: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/upgrade/tasks/packages.yml') | from_yaml | map('dict2items') | flatten
+         | map(attribute='value') }}

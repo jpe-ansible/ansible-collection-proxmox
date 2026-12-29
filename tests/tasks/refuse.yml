@@ -7,6 +7,7 @@
         tasks_from: assert.yml
       vars:
         upgrade_required: ["{{ test_case.gate }}"]
+        upgrade_restart: "{{ test_case.restart | default(true) }}"
         upgrade_state: "{{ test_healthy | combine(test_case.state, recursive=true) }}"
 
     - name: Record that nothing was refused

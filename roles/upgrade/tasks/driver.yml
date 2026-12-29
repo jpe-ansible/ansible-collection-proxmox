@@ -1,0 +1,8 @@
+---
+# New files beside another loaded version stop every new process on the card until the restart.
+- name: Install the driver unless another version stays loaded
+  ansible.builtin.include_role:
+    name: nvidia_driver
+    public: true
+    apply:
+      when: upgrade_may_restart or not upgrade_driver_differs

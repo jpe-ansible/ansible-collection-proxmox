@@ -75,6 +75,7 @@
     test_event: "2a2,{{ now(fmt='%m/%d/%Y') }},08:00:00 AM UTC,Memory,Uncorrectable ECC,Asserted"
     test_cases:
       - {gate: hold, name: hold flag is set, state: {hold: /etc/pve/upgrade-hold}, problem: /etc/pve/upgrade-hold}
+      - {gate: unfinished, name: an earlier upgrade waits for its checks, restart: false, state: {}, problem: /var/lib/pve-upgrade-guests.json}
       - {gate: nodes, name: a node is offline, state: {cluster: [{type: node, name: node-b, online: 0}]}, problem: node-b}
       - {gate: nodes, name: cluster has no quorum, state: {cluster: [{type: cluster, name: lab, quorate: 0}]}, problem: lab}
       - {gate: votes, name: a vote is missing, state: {votes: "Highest expected: 5\nTotal votes:      4"}, problem: votes are missing}
@@ -178,6 +179,19 @@
         that: upgrade_pool_disks | sort == ['/dev/sda', '/dev/sdb']
       vars:
         upgrade_state: "{{ test_healthy }}"
+
+    - name: Require the kernel check, except without a restart and without remembered guests
+      ansible.builtin.assert:
+        that: ('kernel' in upgrade_checks_due) == test_expected.kernel
+      loop:
+        - {restart: true, before: "", kernel: true}
+        - {restart: false, before: [101], kernel: true}
+        - {restart: false, before: "", kernel: false}
+      loop_control:
+        loop_var: test_expected
+      vars:
+        upgrade_restart: "{{ test_expected.restart }}"
+        upgrade_state: {before: "{{ test_expected.before }}"}
 
     - name: Require the guests that run now and were off before, without HA guests, and none when no list was remembered
       ansible.builtin.assert:

@@ -25,9 +25,7 @@
   changed_when: false
 
 - name: Restart the node
-  when: >-
-    upgrade_needrestart.stdout is search(upgrade_kernel_pattern ~ '|NEEDRESTART-(SVC|CONT|PID):')
-    or upgrade_installed.stdout_lines | map('regex_replace', '(:[a-z0-9]+)?[.]list$', '') | intersect(upgrade_reboot_packages) | length > 0
+  when: upgrade_may_restart and upgrade_restart_needed
   block:
     - name: Prepare a way back from the new kernel
       ansible.builtin.include_tasks: start_once.yml
@@ -76,3 +74,13 @@
           loop: "{{ upgrade_ha_guests }}"
           delegate_to: "{{ upgrade_hold_writer }}"
           changed_when: true
+
+- name: Report the needed restart
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} needs a restart: running kernel {{ upgrade_kernel_now }}, next kernel {{ upgrade_kernel_next }};
+      installed packages requiring a restart: {{ upgrade_installed.stdout_lines | map('regex_replace', '(:[a-z0-9]+)?[.]list$', '')
+      | intersect(upgrade_reboot_packages) | join(', ') | default('none', true) }}.
+      {{ 'NVIDIA driver ' ~ upgrade_driver.stdout ~ ' stays until then, declared is ' ~ nvidia_driver_version ~ '.'
+      if upgrade_nvidia_driver and upgrade_driver_differs else '' }}
+  when: not upgrade_may_restart and upgrade_restart_needed

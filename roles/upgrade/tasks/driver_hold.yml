@@ -1,0 +1,18 @@
+---
+- name: Read the version of the loaded NVIDIA driver
+  ansible.builtin.command:
+    argv: [cat, "{{ upgrade_driver_file }}"]
+  register: upgrade_driver
+  changed_when: false
+  failed_when: upgrade_driver.rc > 1
+  check_mode: false
+
+# The driver role installs this package. Without it the general upgrade could raise the driver.
+- name: Require the package that holds the loaded driver at its version
+  ansible.builtin.command:
+    argv: [dpkg-query, --show, "--showformat=${db:Status-Status}", "nvidia-driver-pinning-{{ upgrade_driver.stdout }}"]
+  register: upgrade_driver_hold
+  changed_when: false
+  failed_when: upgrade_driver_hold.stdout != 'installed'
+  check_mode: false
+  when: not upgrade_may_restart and upgrade_driver.stdout != ''
