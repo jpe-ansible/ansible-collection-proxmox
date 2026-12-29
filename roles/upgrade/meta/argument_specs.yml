@@ -122,6 +122,10 @@ argument_specs:
         no_log: true
         description: Token that the run uses to read the active tasks of the scheduler.
         default: ""
+      upgrade_semaphore_task_id:
+        type: int
+        description: Number of the scheduler task that runs this role, which the idle gate leaves out.
+        default: 0
       upgrade_event_log:
         type: bool
         description: Refuses the run on matching entries of the controller event log.

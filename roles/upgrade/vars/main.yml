@@ -134,7 +134,7 @@ upgrade_problem_clock: "{{ [upgrade_state.clock] | reject('eq', 'yes') }}"
 upgrade_problem_idle: >-
   {{ upgrade_active_tasks | map(attribute='upid')
      + upgrade_state.jobs | selectattr('status', 'in', upgrade_semaphore_busy)
-       | rejectattr('id', 'eq', semaphore_vars.task_details.id | default(0) | int) | map(attribute='id') }}
+       | rejectattr('id', 'eq', upgrade_semaphore_task_id | int) | map(attribute='id') }}
 upgrade_problem_replication: "{{ upgrade_state.replication | selectattr('fail_count', 'gt', 0) | map(attribute='id') }}"
 # Names the guest and the disk, or only the guest when no disk of it was found.
 upgrade_problem_copies: >-

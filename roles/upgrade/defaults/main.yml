@@ -75,6 +75,8 @@ upgrade_metrics_required: []
 # No other Semaphore task may be active in any project the token can read. Empty skips it.
 upgrade_semaphore_url: ""
 upgrade_semaphore_token: ""
+# Number of the Semaphore task that runs this role. Semaphore sets it as SEMAPHORE_TASK_ID.
+upgrade_semaphore_task_id: 0
 
 # Refuse on matching entries of the BMC event log in the last days.
 upgrade_event_log: false

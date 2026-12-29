@@ -8,6 +8,7 @@
     upgrade_backup_exempt_vmids: [105]
     upgrade_backup_server_vmid: 200
     upgrade_event_log_pattern: (?i)uncorrectable
+    upgrade_semaphore_task_id: "9"
     test_healthy:
       hold: ""
       cluster:
@@ -49,7 +50,7 @@
         - {smartctl: {argv: [smartctl, /dev/nvme0n1]}, smart_status: {passed: true}}
       root: {filesystems: [{avail: 20000000000}]}
       clock: "yes"
-      jobs: [{id: 7, status: success}]
+      jobs: [{id: 7, status: success}, {id: 9, status: running}]
       backups: [{vmid: 101, ctime: "{{ test_now | int - 3600 }}"}]
       # 101 has a backup, and a pulled snapshot of the mount point that the backup leaves out. 103 has a replication job,
       # 104 (a linked clone) a pulled snapshot, 105 is exempt.
