@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.0...0.11.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **proxmox:** act only on node reports and HA status that were read ([#37](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/37)) ([0ff00a2](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/0ff00a26c9f3a62028f4d078c4bae718323f86d8))
+
 ## [0.11.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.10.0...0.11.0) (2026-12-27)
 
 
