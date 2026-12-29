@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - jacobpevans.proxmox.pve_ha - report a change when an enforced resource setting differs from the live one.

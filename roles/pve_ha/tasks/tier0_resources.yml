@@ -145,11 +145,21 @@
 - name: Enforce HA params on already-managed guests
   ansible.builtin.command: >-
     ha-manager set {{ item }}
-    --state {{ 'ignored' if item in pve_ha_ignored_sids
-               else pve_ha_state if item in pve_ha_relocatable_sids
-               else pve_ha_unrecoverable_state }}
-    --max_restart {{ pve_ha_max_restart }}
-    --max_relocate {{ pve_ha_max_relocate if item in pve_ha_relocatable_sids else pve_ha_pinned_max_relocate }}
+    --state {{ pve_ha_wanted[0] }}
+    --max_restart {{ pve_ha_wanted[1] }}
+    --max_relocate {{ pve_ha_wanted[2] }}
   loop: "{{ pve_ha_managed_sids }}"
   when: item in pve_ha_existing_sids
-  changed_when: false
+  # Proxmox leaves out a value that has its default.
+  changed_when: >-
+    pve_ha_wanted | map('string') | list !=
+    [pve_ha_live.state | default('started'), pve_ha_live.max_restart | default(1) | string,
+     pve_ha_live.max_relocate | default(1) | string]
+  vars:
+    pve_ha_live: "{{ pve_ha_resources_raw.stdout | from_json | selectattr('sid', 'equalto', item) | first }}"
+    pve_ha_wanted:
+      - "{{ 'ignored' if item in pve_ha_ignored_sids
+            else pve_ha_state if item in pve_ha_relocatable_sids
+            else pve_ha_unrecoverable_state }}"
+      - "{{ pve_ha_max_restart }}"
+      - "{{ pve_ha_max_relocate if item in pve_ha_relocatable_sids else pve_ha_pinned_max_relocate }}"

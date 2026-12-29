@@ -83,6 +83,21 @@
             - {entry: replication_jobs, fixture: unavailable-store, guard: *storage}
             - {entry: cloudinit_orphan_cleanup, fixture: shared, guard: Refuse a cleanup storage list that is not local and non-shared}
             - {entry: cloudinit_orphan_cleanup, fixture: offline, guard: Require this node to be online before cleaning cloud-init volumes}
+
+        - name: Accept HA writes for the change report
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_bin: "{{ ha_bin }}"
+            test_commands: {ha-manager: exit 0}
+
+        - name: Check the change report of each enforcing task
+          ansible.builtin.include_tasks: tasks/ha_change_report.yml
+          loop:
+            - {file: tier0_resources, name: Enforce HA params on already-managed guests}
+            - {file: estate_wide_enrollment, name: Enforce HA params on already-managed home-pinned guests}
+          loop_control:
+            loop_var: ha_task
+            label: "{{ ha_task.file }}"
       always:
         - name: Remove the temporary HA commands
           ansible.builtin.file:

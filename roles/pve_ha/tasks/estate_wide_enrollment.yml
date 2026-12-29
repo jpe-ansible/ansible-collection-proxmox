@@ -89,7 +89,12 @@
   when:
     - pve_ha_manage_all | bool
     - item in pve_ha_existing_sids
-  changed_when: false
+  # Proxmox leaves out a value that has its default.
+  changed_when: >-
+    pve_ha_live.max_restart | default(1) | int != pve_ha_max_restart | int or
+    pve_ha_live.max_relocate | default(1) | int != pve_ha_pinned_max_relocate | int
+  vars:
+    pve_ha_live: "{{ pve_ha_resources_raw.stdout | from_json | selectattr('sid', 'equalto', item) | first }}"
 
 - name: Pin each home node's guests to that node (strict; add if absent)
   ansible.builtin.command: >-
