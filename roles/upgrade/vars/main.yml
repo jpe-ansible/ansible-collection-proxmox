@@ -5,6 +5,7 @@ upgrade_semaphore_busy: [waiting, starting, running, stopping]
 # Read-only commands. JSON output is parsed, other output stays text.
 upgrade_reads:
   hold: [find, "{{ upgrade_hold_file | dirname }}", -maxdepth, "1", -name, "{{ upgrade_hold_file | basename }}"]
+  before: [find, "{{ upgrade_before_file | dirname }}", -maxdepth, "1", -name, "{{ upgrade_before_file | basename }}", -exec, cat, "{}", +]
   cluster: [pvesh, get, /cluster/status, --output-format, json]
   votes: [pvecm, status]
   ha: [pvesh, get, /cluster/ha/status/current, --output-format, json]
@@ -23,10 +24,12 @@ upgrade_config_filter: '/^\[/{nextfile} /^(rootfs|efidisk0|tpmstate0|(mp|scsi|vi
 upgrade_reads_after:
   version: [pveversion]
   restart: [needrestart, -b, -r, l]
-  before: [find, "{{ upgrade_before_file | dirname }}", -maxdepth, "1", -name, "{{ upgrade_before_file | basename }}", -exec, cat, "{}", +]
 
-upgrade_gates: [hold, nodes, votes, ha, ha_policy, pools, disks, root, clock, idle, replication, copies, metrics, dns, events]
+upgrade_gates: [hold, unfinished, nodes, votes, ha, ha_policy, pools, disks, root, clock, idle, replication, copies, metrics, dns, events]
 upgrade_checks: [release, kernel, nodes, votes, ha, pools, clock, replication, guests, dns]
+# Without a restart a waiting kernel is only reported, unless remembered guests show that a restart was due.
+upgrade_checks_due: >-
+  {{ upgrade_checks if upgrade_restart or upgrade_state.before is not string else upgrade_checks | reject('eq', 'kernel') | list }}
 
 # Consoles are the only Proxmox VE tasks that may stay open.
 upgrade_console_tasks: [spiceproxy, spiceshell, termproxy, vncproxy, vncshell]
@@ -94,6 +97,8 @@ upgrade_replicated: >-
 
 # One list of problems per gate or check, empty when it passes.
 upgrade_problem_hold: "{{ [upgrade_state.hold] | select }}"
+# The remembered guests wait for the after checks of an earlier upgrade, which belong to a run that may restart.
+upgrade_problem_unfinished: "{{ [] if upgrade_restart or upgrade_state.before is string else [upgrade_before_file] }}"
 upgrade_problem_nodes: >-
   {{ upgrade_state.cluster | selectattr('type', 'eq', 'node') | rejectattr('online', 'eq', 1) | map(attribute='name')
      + upgrade_state.cluster | selectattr('type', 'eq', 'cluster') | rejectattr('quorate', 'eq', 1) | map(attribute='name') }}

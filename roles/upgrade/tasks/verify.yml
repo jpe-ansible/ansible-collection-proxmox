@@ -49,8 +49,7 @@
 - name: Fail on any problem
   ansible.builtin.include_tasks: assert.yml
   vars:
-    upgrade_required: >-
-      {{ upgrade_checks if upgrade_restart else (upgrade_checks | reject('eq', 'kernel') | list) }}
+    upgrade_required: "{{ upgrade_checks_due }}"
 
 - name: Run the commands that must succeed
   ansible.builtin.command:

@@ -23,7 +23,8 @@ Right before the restart the role shuts down the HA guests that run on the node,
 seconds, and lets HA start them again afterwards, also when the restart fails.
 
 Set `upgrade_restart: false` to install packages and report a needed restart without restarting the node. A later normal
-run finds those packages installed since boot and restarts the node.
+run finds those packages installed since boot and restarts the node. With `false` the gates refuse
+while the after checks of an earlier upgrade are still due.
 
 Include the role with `tasks_from: gates` or `tasks_from: verify` to run only the gates or only the after checks.
 
