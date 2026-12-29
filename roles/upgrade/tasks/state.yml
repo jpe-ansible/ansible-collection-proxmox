@@ -45,7 +45,7 @@
                    {'dns': upgrade_read_dns.results,
                     'events': upgrade_read_events.stdout_lines | default([])}) }}
   vars:
-    upgrade_read_json: "{{ upgrade_read.results | selectattr('stdout', 'match', '[[{]') }}"
+    upgrade_read_json: "{{ upgrade_read.results | selectattr('stdout', 'match', '[\\[{]') }}"
   no_log: true
 
 # The exit status of smartctl is a bit mask, so the JSON output decides.
