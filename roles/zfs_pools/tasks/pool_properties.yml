@@ -16,7 +16,8 @@
   register: zfs_pools_prop_current
   changed_when: false
   check_mode: false
-  failed_when: false
+  # A check run may list a pool that it only previewed.
+  failed_when: zfs_pools_prop_current.rc != 0 and not ansible_check_mode
 
 - name: Apply pool properties that differ
   ansible.builtin.command:

@@ -40,6 +40,25 @@
                 case "$*" in (*17) cat {{ test_bin.path }}/memory.txt ;; (*39) cat {{ test_bin.path }}/psu.txt ;; esac
               lspci: "cat {{ test_bin.path }}/lspci.txt"
 
+        - name: Refuse the artifact while a targeted host has no report
+          block:
+            - name: Publish before any report exists
+              ansible.builtin.include_role:
+                name: hardware_facts
+                tasks_from: publish
+              vars:
+                hardware_facts_output: artifact
+                hardware_facts_group: fixture
+                hardware_facts_artifact: "{{ test_bin.path }}/artifact/report.json"
+
+            - name: Reject the accepted artifact
+              ansible.builtin.fail:
+                msg: The role wrote an artifact without a report.
+          rescue:
+            - name: Require the refusal of the missing report
+              ansible.builtin.assert:
+                that: ansible_failed_task.name == 'Require a report from every targeted host'
+
         # The Proxmox API reads the drives through a role this collection does not carry, so this host is not in that group.
         - name: Report every category of a host outside the Proxmox group
           ansible.builtin.include_role:

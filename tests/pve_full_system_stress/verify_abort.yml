@@ -1,0 +1,13 @@
+---
+- name: Cancel a stress campaign with stand-in commands
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Load the role defaults under test
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../../roles/pve_full_system_stress/defaults/main.yml"
+
+    - name: Run the cancellation tasks
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../roles/pve_full_system_stress/tasks/abort.yml"

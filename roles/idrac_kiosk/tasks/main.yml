@@ -202,7 +202,10 @@
     name: idrac-kiosk
     enabled: false
     state: stopped
-  failed_when: false
+  register: idrac_kiosk_stop
+  failed_when: >-
+    idrac_kiosk_stop is failed and
+    'Could not find the requested service' not in idrac_kiosk_stop.msg | default('')
   when:
     - not (idrac_kiosk_enabled | bool)
     - ansible_facts.service_mgr | default(ansible_service_mgr) == 'systemd'

@@ -73,6 +73,14 @@
       - name: import cache disabled on a present pool
         cache: none
         writes: [zpool set cachefile=/etc/zfs/zpool.cache tank]
+      - name: unreadable import cache
+        cache: none
+        read_error: cachefile
+        refusal: Read the current cachefile property on each present pool
+      - name: unreadable pool property
+        pool: {pool_properties: {autotrim: "on"}}
+        read_error: autotrim
+        refusal: Read current pool properties
       - name: missing pool with devices but no consent
         missing: true
         devices: {tank: [fixture]}
@@ -173,7 +181,7 @@
                 case "$1" in
                   list) test "$READ_ERROR" != pool || exit 2; test "$MISSING" = no ;;
                   status) printf '\t  mirror-0\n\t    first\n\t    second\n' ;;
-                  get) if test "$5" = cachefile; then echo "$CACHE"; else echo 12; fi ;;
+                  get) test "$READ_ERROR" != "$5" || exit 2; if test "$5" = cachefile; then echo "$CACHE"; else echo 12; fi ;;
                   *) echo "zpool $*" >> "$WRITES" ;;
                 esac
               zfs: |

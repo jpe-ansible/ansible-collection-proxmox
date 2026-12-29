@@ -8,6 +8,13 @@
         unit="pve-full-system-stress-{{ pve_full_system_stress_run_id }}-${stage}"
         systemctl stop "${unit}.timer" "${unit}.service" >/dev/null 2>&1 || true
       done
+      # The lock and the scripts stay while a stage may still run.
+      running=$(systemctl list-units --no-legend --no-pager --state=active,activating,deactivating \
+        "pve-full-system-stress-{{ pve_full_system_stress_run_id }}-*") || exit 1
+      if [ -n "$running" ]; then
+        echo "$running" >&2
+        exit 1
+      fi
       rm -f -- \
         {{ pve_full_system_stress_stage_script_path | quote }} \
         {{ pve_full_system_stress_guard_script_path | quote }}

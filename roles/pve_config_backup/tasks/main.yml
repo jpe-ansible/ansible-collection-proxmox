@@ -87,6 +87,9 @@
   when:
     - not pve_config_backup_enabled
     - ansible_facts.virtualization_type | default(ansible_virtualization_type) != 'docker'
-  failed_when: false
+  register: pve_config_backup_stop
+  failed_when: >-
+    pve_config_backup_stop is failed and
+    'Could not find the requested service' not in pve_config_backup_stop.msg | default('')
   tags:
     - pve_config_backup

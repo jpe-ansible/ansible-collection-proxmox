@@ -24,10 +24,29 @@
   vars:
     ansible_become: false
   run_once: true
-  when:
+  when: &hardware_facts_guarded
     - hardware_facts_output == 'artifact'
     - hardware_facts_group | length > 0
     - not (hardware_facts_allow_partial | bool)
+
+- name: Require a report from every targeted host
+  ansible.builtin.assert:
+    that:
+      - hardware_facts_missing | length == 0
+    fail_msg: >-
+      No hardware report from {{ hardware_facts_missing | join(', ') }}. Re-run when these
+      hosts answer, or set hardware_facts_allow_partial=true to write a deliberate partial artifact.
+    quiet: true
+  delegate_to: localhost
+  become: false
+  vars:
+    ansible_become: false
+    hardware_facts_missing: >-
+      {{ ansible_play_hosts_all
+         | difference(ansible_play_hosts_all | map('extract', hostvars)
+                      | selectattr('hardware_facts_report', 'defined') | map(attribute='inventory_hostname')) }}
+  run_once: true
+  when: *hardware_facts_guarded
 
 - name: Ensure the controller artifact directory exists
   ansible.builtin.file:
