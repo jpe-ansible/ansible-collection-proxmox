@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.5](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.4...0.11.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* **pve_config_backup:** keep the health-check address out of curl's arguments ([#49](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/49)) ([474a62b](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/474a62be3d094befbae0331697e3dc00b5d0b04f))
+
 ## [0.11.4](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.3...0.11.4) (2026-12-29)
 
 
