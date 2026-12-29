@@ -24,7 +24,13 @@ seconds, and lets HA start them again afterwards, also when the restart fails.
 
 Set `upgrade_restart: false` to install packages and report a needed restart without restarting the node. A later normal
 run finds those packages installed since boot and restarts the node. With `false` the gates refuse
-while the after checks of an earlier upgrade are still due.
+while the after checks of an earlier upgrade are still due. Such a run
+
+- pins the running kernel before it installs a new one, so a node that restarts by itself starts the kernel it knows.
+  The next normal run removes the pin;
+- leaves the NVIDIA driver alone while another version than the declared one is loaded, and names both versions;
+- still restarts services: `corosync` and the cluster and HA packages of Proxmox VE restart their own while they are
+  installed. So run it on one node at a time too, with every vote present.
 
 Include the role with `tasks_from: gates` or `tasks_from: verify` to run only the gates or only the after checks.
 

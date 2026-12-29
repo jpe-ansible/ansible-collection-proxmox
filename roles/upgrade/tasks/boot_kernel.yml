@@ -1,0 +1,26 @@
+---
+- name: Read the running kernel
+  ansible.builtin.command:
+    argv: "{{ upgrade_reads_after.version }}"
+  register: upgrade_running
+  changed_when: false
+  check_mode: false
+
+- name: Remove a kernel pin so the newest kernel boots
+  ansible.builtin.command:
+    cmd: proxmox-boot-tool kernel unpin
+    removes: /etc/kernel/proxmox-boot-pin
+  when: upgrade_may_restart
+  notify: Write the boot configuration
+
+# Before the packages, so a node that restarts by itself never starts a kernel without a way back.
+# The pin works with each boot loader, and apt never removes the pinned kernel.
+- name: Pin the running kernel until a run may restart the node
+  ansible.builtin.command:
+    argv: [proxmox-boot-tool, kernel, pin, "{{ upgrade_running.stdout | regex_search('running kernel: ([^)]+)', '\\1') | first }}"]
+  when: not upgrade_may_restart
+  changed_when: true
+  notify: Write the boot configuration
+
+- name: Write the choice to the boot partitions now
+  ansible.builtin.meta: flush_handlers

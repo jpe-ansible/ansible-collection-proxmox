@@ -25,7 +25,7 @@
   changed_when: false
 
 - name: Restart the node
-  when: upgrade_restart and upgrade_restart_needed
+  when: upgrade_may_restart and upgrade_restart_needed
   block:
     - name: Prepare a way back from the new kernel
       ansible.builtin.include_tasks: start_once.yml
@@ -81,4 +81,6 @@
       {{ inventory_hostname }} needs a restart: running kernel {{ upgrade_kernel_now }}, next kernel {{ upgrade_kernel_next }};
       installed packages requiring a restart: {{ upgrade_installed.stdout_lines | map('regex_replace', '(:[a-z0-9]+)?[.]list$', '')
       | intersect(upgrade_reboot_packages) | join(', ') | default('none', true) }}.
-  when: not upgrade_restart and upgrade_restart_needed
+      {{ 'NVIDIA driver ' ~ upgrade_driver.stdout ~ ' stays until then, declared is ' ~ nvidia_driver_version ~ '.'
+      if upgrade_nvidia_driver and upgrade_driver_differs else '' }}
+  when: not upgrade_may_restart and upgrade_restart_needed

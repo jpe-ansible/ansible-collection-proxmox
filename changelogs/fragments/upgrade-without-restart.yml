@@ -1,3 +1,6 @@
 ---
 minor_changes:
   - jacobpevans.proxmox.upgrade - add ``upgrade_restart``. With ``false`` the role installs the packages and reports a needed restart.
+    Until the restart the running kernel stays pinned and a loaded NVIDIA driver of another version stays installed.
+bugfixes:
+  - jacobpevans.proxmox.upgrade - restart the node when the loaded NVIDIA driver is not the declared one.

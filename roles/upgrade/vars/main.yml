@@ -25,11 +25,14 @@ upgrade_reads_after:
   version: [pveversion]
   restart: [needrestart, -b, -r, l]
 
+# `-e upgrade_restart=false` gives the text "false", which a condition would take for true.
+upgrade_may_restart: "{{ upgrade_restart | bool }}"
+
 upgrade_gates: [hold, unfinished, nodes, votes, ha, ha_policy, pools, disks, root, clock, idle, replication, copies, metrics, dns, events]
 upgrade_checks: [release, kernel, nodes, votes, ha, pools, clock, replication, guests, dns]
 # Without a restart a waiting kernel is only reported, unless remembered guests show that a restart was due.
 upgrade_checks_due: >-
-  {{ upgrade_checks if upgrade_restart or upgrade_state.before is not string else upgrade_checks | reject('eq', 'kernel') | list }}
+  {{ upgrade_checks if upgrade_may_restart or upgrade_state.before is not string else upgrade_checks | reject('eq', 'kernel') | list }}
 
 # Consoles are the only Proxmox VE tasks that may stay open.
 upgrade_console_tasks: [spiceproxy, spiceshell, termproxy, vncproxy, vncshell]
@@ -39,7 +42,12 @@ upgrade_active_tasks: "{{ upgrade_state.tasks | rejectattr('endtime', 'defined')
 upgrade_kernel_pattern: "NEEDRESTART-(KSTA: [^1]|UCSTA: 2)"
 upgrade_restart_needed: >-
   {{ upgrade_needrestart.stdout is search(upgrade_kernel_pattern ~ '|NEEDRESTART-(SVC|CONT|PID):')
-     or upgrade_installed.stdout_lines | map('regex_replace', '(:[a-z0-9]+)?[.]list$', '') | intersect(upgrade_reboot_packages) | length > 0 }}
+     or upgrade_installed.stdout_lines | map('regex_replace', '(:[a-z0-9]+)?[.]list$', '') | intersect(upgrade_reboot_packages) | length > 0
+     or (upgrade_nvidia_driver and upgrade_driver_differs) }}
+
+# Another version than the declared one is loaded. Without a loaded driver no process uses the card.
+upgrade_driver_file: /sys/module/nvidia/version
+upgrade_driver_differs: "{{ upgrade_driver.stdout not in ['', nvidia_driver_version] }}"
 
 upgrade_kernel_now: "{{ upgrade_needrestart.stdout | regex_findall('NEEDRESTART-KCUR: (.+)') | first }}"
 upgrade_kernel_next: "{{ upgrade_needrestart.stdout | regex_findall('NEEDRESTART-KEXP: (.+)') | first }}"
@@ -98,7 +106,7 @@ upgrade_replicated: >-
 # One list of problems per gate or check, empty when it passes.
 upgrade_problem_hold: "{{ [upgrade_state.hold] | select }}"
 # The remembered guests wait for the after checks of an earlier upgrade, which belong to a run that may restart.
-upgrade_problem_unfinished: "{{ [] if upgrade_restart or upgrade_state.before is string else [upgrade_before_file] }}"
+upgrade_problem_unfinished: "{{ [] if upgrade_may_restart or upgrade_state.before is string else [upgrade_before_file] }}"
 upgrade_problem_nodes: >-
   {{ upgrade_state.cluster | selectattr('type', 'eq', 'node') | rejectattr('online', 'eq', 1) | map(attribute='name')
      + upgrade_state.cluster | selectattr('type', 'eq', 'cluster') | rejectattr('quorate', 'eq', 1) | map(attribute='name') }}
