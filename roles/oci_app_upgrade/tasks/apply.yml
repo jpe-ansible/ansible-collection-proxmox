@@ -11,6 +11,7 @@
     oci_app_upgrade_recorded_digest: ""
     oci_app_upgrade_recorded_mp_keys: []
     oci_app_upgrade_was_running: false
+    oci_app_upgrade_new_image_started: false
 
 - name: Read the live state before the first change
   ansible.builtin.include_tasks: read_state.yml
@@ -20,6 +21,10 @@
     oci_app_upgrade_was_running: "{{ oci_app_upgrade_ct_status == 'running' }}"
 
 - name: Replace the image with the rescue armed
+  vars:
+    # The previous image cannot read data that the new one has migrated.
+    oci_app_upgrade_data_migrated: >-
+      {{ oci_app_upgrade_item.migrates_data | default(false) | bool and oci_app_upgrade_new_image_started }}
   block:
     - name: Take the last-resort vzdump archive to the PBS storage (step 2)
       ansible.builtin.command:
@@ -47,6 +52,14 @@
   rescue:
     - name: Post the failure notice before any recovery step
       ansible.builtin.include_tasks: notify.yml
+
+    - name: Stop with the new image in place when it may have migrated the data
+      ansible.builtin.fail:
+        msg: >-
+          CT {{ oci_app_upgrade_vmid }} failed after the new image started, and that image may have migrated the
+          data. The previous image is not started. Repair the CT, or restore its archive from storage
+          {{ oci_app_upgrade_backup_storage }}. Check HA and replication.
+      when: oci_app_upgrade_data_migrated
 
     - name: Restore the CT from live state
       block:

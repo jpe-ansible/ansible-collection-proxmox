@@ -41,7 +41,8 @@
       - >-
         Rescue: post the failure to the configured ntfy topic first. If the CT was not destroyed,
         move the volumes back and restart it. Otherwise rebuild it from
-        {{ oci_app_upgrade_item.current_template }}.
+        {{ oci_app_upgrade_item.current_template }}{{
+          ', but only before the new image has started' if oci_app_upgrade_item.migrates_data | default(false) | bool else '' }}.
   when: oci_app_upgrade_needed | bool
 
 - name: Show the planned actions for this CT

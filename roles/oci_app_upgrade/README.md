@@ -28,7 +28,7 @@ Confirm strict rules and replica coverage before applying.
 ## Input
 
 `oci_app_upgrades` has no default. Pass it as extra vars (for example
-`-e @request.yml`). Each entry requires all five fields.
+`-e @request.yml`). Each entry requires all fields except `migrates_data`.
 
 | Key | Meaning |
 | --- | --- |
@@ -37,6 +37,7 @@ Confirm strict rules and replica coverage before applying.
 | `template` | The storage volid of the new OCI template, for example `local:vztmpl/<name>.tar.zst`. |
 | `current_template` | The volid the CT runs now. A rescue rebuilds the CT from it. |
 | `health_url` | The application health URL. It must return 200 within the window. |
+| `migrates_data` | `true` when the new image migrates its data at the first start. Default `false`. |
 
 An entry whose `template` equals `current_template` is reported and skipped.
 The role does not pull templates; both must already be on their storages.
@@ -84,6 +85,10 @@ Recovery uses live state even if the notice fails.
 - If the CT is missing or its destroy had started, it is rebuilt from
   `current_template` with the recorded configuration. The volumes move back and
   HA and replication are re-applied.
+
+- If the request sets `migrates_data` and the new image has started, nothing is
+  rebuilt. The new image stays, and the notice asks for a repair or a restore of
+  the archive.
 
 The run then stops at that CT. The rescue keeps data mounts and can replace the root disk.
 
