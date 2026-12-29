@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - pve_config_backup - Pass the health-check address to curl by a file descriptor instead of an argument.

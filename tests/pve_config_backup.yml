@@ -32,7 +32,26 @@
         pve_config_backup_source_dir: "{{ test_backup.path }}/source data"
         pve_config_backup_archive_dir: "{{ test_backup.path }}/archives"
         pve_config_backup_retain_count: 2
+        pve_config_backup_healthcheck_url: https://healthcheck.invalid/secret-id
+      environment:
+        PATH: "{{ test_backup.path }}/bin:{{ lookup('ansible.builtin.env', 'PATH') }}"
       block:
+        - name: Create the directory of the curl stand-in
+          ansible.builtin.file:
+            path: "{{ test_backup.path }}/bin"
+            state: directory
+            mode: "0700"
+
+        - name: Record the arguments of curl and the file that it reads
+          ansible.builtin.copy:
+            content: |
+              #!/bin/sh
+              echo "$*" >> "{{ test_backup.path }}/arguments"
+              for last do :; done
+              cat "$last" >> "{{ test_backup.path }}/pings"
+            dest: "{{ test_backup.path }}/bin/curl"
+            mode: "0700"
+
         - name: Create the archive directory
           ansible.builtin.file:
             path: "{{ pve_config_backup_archive_dir }}"
@@ -111,6 +130,14 @@
         - name: Verify the recovered contents
           ansible.builtin.assert:
             that: test_restore.stdout == 'recoverable'
+
+        - name: Verify the pings and that no argument carries their address
+          ansible.builtin.assert:
+            that:
+              - "'healthcheck.invalid' not in lookup('ansible.builtin.file', test_backup.path ~ '/arguments')"
+              - >-
+                lookup('ansible.builtin.file', test_backup.path ~ '/pings').splitlines() ==
+                ['url = "' ~ pve_config_backup_healthcheck_url ~ '/fail"', 'url = "' ~ pve_config_backup_healthcheck_url ~ '"']
       always:
         - name: Remove the isolated archive workspace
           ansible.builtin.file:
