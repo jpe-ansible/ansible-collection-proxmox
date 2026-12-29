@@ -1,0 +1,29 @@
+---
+- name: Stage the task on its own
+  vars:
+    task: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/pve_ha/tasks/' ~ ha_task.file ~ '.yml')
+         | from_yaml | selectattr('name', 'equalto', ha_task.name) | first }}
+  ansible.builtin.copy:
+    dest: "{{ ha_bin.path }}/{{ ha_task.file }}.yml"
+    content: "{{ [task | combine({'register': 'ha_result'})] | to_nice_yaml }}"
+    mode: "0600"
+
+- name: Run it for a matching and a different resource
+  ansible.builtin.include_tasks: "{{ ha_bin.path }}/{{ ha_task.file }}.yml"
+  vars:
+    pve_ha_manage_all: true
+    pve_ha_managed_sids: &sids [matching, different]
+    pve_ha_home_sids: *sids
+    pve_ha_existing_sids: *sids
+    pve_ha_ignored_sids: []
+    pve_ha_relocatable_sids: []
+    pve_ha_unrecoverable_state: started
+    pve_ha_max_restart: 1
+    pve_ha_pinned_max_relocate: 0
+    pve_ha_resources_raw:
+      stdout: '[{"sid":"matching","max_relocate":0},{"sid":"different","max_relocate":3}]'
+
+- name: Require a change only for the different resource
+  ansible.builtin.assert:
+    that: ha_result.results | map(attribute='changed') | list == [false, true]
