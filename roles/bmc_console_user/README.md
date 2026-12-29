@@ -32,6 +32,6 @@ It refuses ambiguous matches and a full controller without a match.
 The defaults grant login and console redirection, deny IPMI access and disable serial over LAN.
 RACADM receives admin credentials at prompts and reads the console password from a temporary
 mode `0600` file. The role removes the file even after failure. Set `bmc_console_user_reset_password`
-only for an attended rotation. Normal runs preserve existing passwords.
+only for an attended rotation. Normal runs keep the password of an enabled account.
 
 See [meta/argument_specs.yml](meta/argument_specs.yml) for all inputs.

@@ -97,8 +97,11 @@
   no_log: true
   changed_when: true
 
+# The role enables an account last, so an account that is not enabled may still lack its password.
 - name: Set the console account password for {{ bmc_console_user_target.name }}
-  when: not (bmc_console_user_existing | bool) or bmc_console_user_reset_password | bool
+  when: >-
+    bmc_console_user_reset_password | bool
+    or bmc_console_user_current_config is not search('(?m)^cfgUserAdminEnable[ ]*=[ ]*"?1')
   block:
     - name: Create a private RACADM configuration file for {{ bmc_console_user_target.name }}
       ansible.builtin.tempfile:
