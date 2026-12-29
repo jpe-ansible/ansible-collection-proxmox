@@ -22,6 +22,7 @@
     test_commands:
       pveversion: "echo 'pve-manager/9.3.1/abc (running kernel: 7.0.1-1-pve)'"
       needrestart: "printf 'NEEDRESTART-%s\\n' 'KCUR: 7.0.1-1-pve' 'KEXP: 7.0.1-2-pve' 'KSTA: 1'"
+      dpkg-query: "[ -e {{ test_bin.path }}/held ] && [ \"$3\" = nvidia-driver-pinning-1.2.3 ] && printf installed"
       proxmox-boot-tool: 'echo "$@" >> {{ test_bin.path }}/pin.log'
 
 - name: Choose the boot kernel twice without a restart
@@ -38,6 +39,34 @@
     content: "1.2.3\n"
     mode: "0644"
 
+- name: Refuse a loaded driver that no package holds
+  block:
+    - name: Look for the package
+      ansible.builtin.include_role: &hold
+        name: upgrade
+        tasks_from: driver_hold.yml
+      vars: &loaded
+        upgrade_restart: false
+        upgrade_driver_file: "{{ test_bin.path }}/driver"
+
+    - name: Report the missing refusal
+      ansible.builtin.fail:
+        msg: The run went on.
+  rescue:
+    - name: Require the refusal
+      ansible.builtin.assert:
+        that: ansible_failed_task.name == 'Require the package that holds the loaded driver at its version'
+
+- name: Install the package
+  ansible.builtin.file:
+    path: "{{ test_bin.path }}/held"
+    state: touch
+    mode: "0644"
+
+- name: Accept the held driver
+  ansible.builtin.include_role: *hold
+  vars: *loaded
+
 # The driver role would fail here, so a run without an error shows that each of its tasks is skipped.
 - name: Leave the loaded driver alone
   ansible.builtin.include_role:
@@ -45,7 +74,6 @@
     tasks_from: driver.yml
   vars:
     upgrade_restart: false
-    upgrade_driver_file: "{{ test_bin.path }}/driver"
 
 - name: Report a restart that only the driver needs
   ansible.builtin.include_role:

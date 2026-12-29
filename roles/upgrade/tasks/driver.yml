@@ -1,12 +1,4 @@
 ---
-- name: Read the version of the loaded NVIDIA driver
-  ansible.builtin.command:
-    argv: [cat, "{{ upgrade_driver_file }}"]
-  register: upgrade_driver
-  changed_when: false
-  failed_when: upgrade_driver.rc > 1
-  check_mode: false
-
 # New files beside another loaded version stop every new process on the card until the restart.
 - name: Install the driver unless another version stays loaded
   ansible.builtin.include_role:

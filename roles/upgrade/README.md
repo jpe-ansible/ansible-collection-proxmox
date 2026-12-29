@@ -28,7 +28,8 @@ while the after checks of an earlier upgrade are still due. Such a run
 
 - pins the running kernel before it installs a new one, so a node that restarts by itself starts the kernel it knows.
   The next normal run removes the pin;
-- leaves the NVIDIA driver alone while another version than the declared one is loaded, and names both versions;
+- leaves the NVIDIA driver alone while another version than the declared one is loaded, and names both versions. It
+  refuses when the package that holds the loaded version is missing;
 - still restarts services: `corosync` and the cluster and HA packages of Proxmox VE restart their own while they are
   installed. So run it on one node at a time too, with every vote present.
 

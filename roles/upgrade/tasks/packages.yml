@@ -49,6 +49,10 @@
     only_upgrade: true
   when: upgrade_dkms_modules | length > 0
 
+- name: Check that the general upgrade leaves the loaded driver alone
+  ansible.builtin.include_tasks: driver_hold.yml
+  when: upgrade_nvidia_driver
+
 - name: Upgrade all packages
   ansible.builtin.apt:
     upgrade: dist
