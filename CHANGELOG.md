@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.12.0...0.12.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **upgrade:** leave the own Semaphore task out of the idle gate ([#52](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/52)) ([4c9a9c2](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/4c9a9c2ab031f795e5e30b8195cc8d6003a2693d))
+
 ## [0.12.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.5...0.12.0) (2026-12-29)
 
 
