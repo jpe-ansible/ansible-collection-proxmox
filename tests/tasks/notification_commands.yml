@@ -35,12 +35,15 @@
               printf '%s\n' "$*" >> "{{ test_bin.path }}/writes"
             fi
 
-    - name: Exercise the Docker skip guard with a selected writer
-      ansible.builtin.include_role:
-        name: pve_notifications
+    - name: Act as a Docker container
       vars:
         ansible_virtualization_type: docker
-        pve_notifications_enabled: true
+      block:
+        - name: Exercise the Docker skip guard with a selected writer
+          ansible.builtin.include_role:
+            name: pve_notifications
+          vars:
+            pve_notifications_enabled: true
 
     - name: Assert the Docker skip guard held
       ansible.builtin.assert:

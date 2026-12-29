@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - jacobpevans.proxmox.pve_guest_evacuation_lxc_managed_volumes - refuse a source volume with a mount below it.
