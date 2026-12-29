@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.2](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.12.1...0.12.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **fan_control:** install CoolerControl 5.2.1 ([#54](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/54)) ([5e4f1d0](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/5e4f1d0ab63a931d8f516977fdb2cbc1e5b2ae90))
+
 ## [0.12.1](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.12.0...0.12.1) (2026-12-29)
 
 
