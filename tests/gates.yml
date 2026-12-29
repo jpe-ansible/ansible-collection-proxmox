@@ -138,6 +138,19 @@
         upgrade_required: "{{ (test_cases | map(attribute='gate') + ['ha']) | unique }}"
         upgrade_state: "{{ test_healthy }}"
 
+    - name: Accept the run's own Semaphore task and name another one
+      ansible.builtin.command:
+        argv:
+          - ansible
+          - localhost
+          - --module-name=ansible.builtin.assert
+          - --args=that="upgrade_problem_idle == [8]"
+          - --extra-vars=@{{ playbook_dir }}/../roles/upgrade/defaults/main.yml
+          - --extra-vars=@{{ playbook_dir }}/../roles/upgrade/vars/main.yml
+          - "--extra-vars={{ {'upgrade_state': {'tasks': [], 'jobs': [{'id': 8, 'status': 'running'}, {'id': 9, 'status': 'running'}]}} | to_json }}"
+      environment: {SEMAPHORE_TASK_ID: "9"}
+      changed_when: false
+
     - name: Refuse every broken state
       ansible.builtin.include_tasks: tasks/refuse.yml
       loop: "{{ test_cases }}"

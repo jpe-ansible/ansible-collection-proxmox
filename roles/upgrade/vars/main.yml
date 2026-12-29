@@ -1,6 +1,8 @@
 ---
 upgrade_before_file: /var/lib/pve-upgrade-guests.json
 upgrade_semaphore_busy: [waiting, starting, running, stopping]
+# Semaphore gives a shell job its own number only in the environment.
+upgrade_own_job: "{{ lookup('ansible.builtin.env', 'SEMAPHORE_TASK_ID') | default(0, true) | int }}"
 
 # Read-only commands. JSON output is parsed, other output stays text.
 upgrade_reads:
@@ -134,7 +136,7 @@ upgrade_problem_clock: "{{ [upgrade_state.clock] | reject('eq', 'yes') }}"
 upgrade_problem_idle: >-
   {{ upgrade_active_tasks | map(attribute='upid')
      + upgrade_state.jobs | selectattr('status', 'in', upgrade_semaphore_busy)
-       | rejectattr('id', 'eq', semaphore_vars.task_details.id | default(0) | int) | map(attribute='id') }}
+       | rejectattr('id', 'eq', upgrade_own_job) | map(attribute='id') }}
 upgrade_problem_replication: "{{ upgrade_state.replication | selectattr('fail_count', 'gt', 0) | map(attribute='id') }}"
 # Names the guest and the disk, or only the guest when no disk of it was found.
 upgrade_problem_copies: >-
