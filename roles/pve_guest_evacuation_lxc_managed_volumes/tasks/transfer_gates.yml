@@ -21,6 +21,24 @@
     quiet: true
   loop: "{{ pve_guest_evacuation_lxc_managed_volumes_snapshots.results }}"
 
+# The copy and its checks stay on one file system, so neither reads a mount below a volume.
+- name: Read the mounts of each source managed volume
+  ansible.builtin.command:
+    argv: [findmnt, --submounts, --raw, --noheadings, --output, TARGET, --mountpoint, "{{ item.source_path }}"]
+  delegate_to: "{{ pve_guest_evacuation_lxc_managed_volumes_source_node }}"
+  loop: "{{ pve_guest_evacuation_lxc_managed_volumes_dataset_mappings }}"
+  register: pve_guest_evacuation_lxc_managed_volumes_source_mounts
+  changed_when: false
+
+- name: Refuse a source managed volume with a mount below it
+  ansible.builtin.assert:
+    that: [item.stdout_lines | length == 1]
+    fail_msg: >-
+      {{ item.item.source_path }} has mounts below it, which the copy does not read:
+      {{ item.stdout_lines[1:] | join(', ') }}.
+    quiet: true
+  loop: "{{ pve_guest_evacuation_lxc_managed_volumes_source_mounts.results }}"
+
 - name: Require the target managed volumes to be empty skeletons
   ansible.builtin.command:
     argv: [find, "{{ item.target_path }}", -xdev, -mindepth, '1', -print, -quit]

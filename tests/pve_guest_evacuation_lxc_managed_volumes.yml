@@ -181,6 +181,13 @@
         guard: Refuse transfer when either evacuation node has a snapshot
         inputs: {snapshots: {results: [{item: target, stdout: "pool@backup"}]}}
       - file: transfer_gates
+        guard: Refuse a source managed volume with a mount below it
+        inputs: {source_mounts: {results: [{item: {key: mp0, source_path: /data}, stdout_lines: [/data, /data/nested]}]}}
+      - file: transfer_gates
+        guard: Refuse a source managed volume with a mount below it
+        inputs: {source_mounts: {results: [{item: {key: mp0, source_path: /data}, stdout_lines: [/data]}]}}
+        accept: true
+      - file: transfer_gates
         guard: Refuse to overwrite any preexisting target managed-volume content
         inputs: {target_contents: {results: [{item: {key: mp0, target_path: /data}, stdout: existing}]}}
       - file: transfer_gates
