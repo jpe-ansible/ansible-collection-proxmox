@@ -28,7 +28,19 @@
             test_bin: "{{ upgrade_bin }}"
             test_commands:
               readlink: echo /etc/pve/nodes/a
-              ha-manager: echo ready
+              ha-manager: |
+                case "$UPGRADE_FIXTURE" in
+                  cluster_status_failure|standalone_status_failure)
+                    echo 'simulated HA status failure' >&2
+                    exit 1
+                    ;;
+                  *) echo ready ;;
+                esac
+              test: |
+                case "$UPGRADE_FIXTURE" in
+                  standalone_status_failure) exit 1 ;;
+                  *) exit 0 ;;
+                esac
               pvecm: |
                 case "$UPGRADE_FIXTURE" in
                   missing) printf 'Quorate: Yes\nHighest expected: 4\nTotal votes: 3\n' ;;
@@ -70,6 +82,47 @@
             - {entry: verify, fixture: unknown, guard: major_before}
           loop_control:
             loop_var: upgrade_case
+
+        - name: Mark HA state unclassified before the cluster failure case
+          ansible.builtin.set_fact:
+            pve_upgrade_ha_hosted: unclassified
+
+        - name: Check cluster status failure handling
+          environment:
+            UPGRADE_FIXTURE: cluster_status_failure
+          block:
+            - name: Run the cluster HA preflight
+              ansible.builtin.include_role:
+                name: pve_upgrade
+                tasks_from: preflight
+
+            - name: Mark an accepted cluster status failure
+              ansible.builtin.set_fact:
+                test_cluster_status_failure_accepted: true
+          rescue:
+            - name: Require failure with a clustered node's status unavailable
+              ansible.builtin.assert:
+                that:
+                  - pve_upgrade_ha_status.rc != 0
+                  - pve_upgrade_cluster_config.rc == 0
+                  - pve_upgrade_ha_hosted == 'unclassified'
+
+        - name: Require the cluster HA preflight to reject an unreadable status
+          ansible.builtin.assert:
+            that: test_cluster_status_failure_accepted is not defined
+
+        - name: Allow a standalone node to continue after HA status is unavailable
+          environment:
+            UPGRADE_FIXTURE: standalone_status_failure
+          block:
+            - name: Run the standalone HA preflight
+              ansible.builtin.include_role:
+                name: pve_upgrade
+                tasks_from: preflight
+
+            - name: Require no HA drain for the standalone node
+              ansible.builtin.assert:
+                that: not pve_upgrade_ha_hosted
 
         - name: Accept the healthy reports
           ansible.builtin.include_role:

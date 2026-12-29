@@ -37,15 +37,23 @@
     - name: Refuse to write a partial artifact
       ansible.builtin.assert:
         that:
-          - (ansible_play_hosts_all | length) >= (groups[pve_disk_inventory_group] | default([]) | length)
+          - >-
+            groups[pve_disk_inventory_group] | default([])
+            | select('in', ansible_play_hosts_all)
+            | map('extract', hostvars)
+            | map(attribute='pve_disk_inventory_node_drives', default=[])
+            | select('equalto', [])
+            | length == 0
+          - >-
+            pve_disk_inventory_allow_partial | bool
+            or groups[pve_disk_inventory_group] | default([])
+               | difference(ansible_play_hosts_all) | length == 0
         fail_msg: >-
-          This play targeted {{ ansible_play_hosts_all | length }} of
-          {{ groups[pve_disk_inventory_group] | default([]) | length }} hosts in
-          '{{ pve_disk_inventory_group }}' -- a limited run. The artifact is
-          rewritten WHOLE, so writing it now would drop every untargeted node's
-          drives, and the consumer deletes what it stops seeing. Re-run without
-          --limit, or set pve_disk_inventory_allow_partial=true if you genuinely
-          intend a single-node artifact.
+          A node of '{{ pve_disk_inventory_group }}' has not reported its drives.
+          The artifact is rewritten WHOLE and the consumer deletes what it stops
+          seeing, so every targeted node must report. For a limited run, set
+          pve_disk_inventory_allow_partial=true if you genuinely intend a
+          partial artifact.
         quiet: true
       delegate_to: localhost
       become: false
@@ -54,7 +62,6 @@
       run_once: true
       when:
         - pve_disk_inventory_publish | bool
-        - not (pve_disk_inventory_allow_partial | bool)
 
     - name: Ensure the controller artifact directory exists
       ansible.builtin.file:
