@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.1...0.11.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **galaxy:** ship only the files of the collection ([#39](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/39)) ([a75b7de](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/a75b7dee45064b6526caeeafd4fc05d5218cbfdf))
+
 ## [0.11.1](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.0...0.11.1) (2026-12-29)
 
 
