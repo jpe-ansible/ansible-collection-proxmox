@@ -148,6 +148,9 @@
           vars:
             test_ha: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/ha.log').splitlines() }}"
 
+        - name: Report a needed restart without restarting
+          ansible.builtin.include_tasks: tasks/no_restart.yml
+
         - name: Start a new kernel once with each boot loader, and always after a good run
           ansible.builtin.include_tasks: tasks/start_once.yml
           loop: [uefi, grub]

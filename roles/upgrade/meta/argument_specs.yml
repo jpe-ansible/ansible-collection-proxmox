@@ -13,6 +13,10 @@ argument_specs:
         type: str
         description: Release of the platform that this run may install.
         default: "9.3"
+      upgrade_restart:
+        type: bool
+        description: Restarts the node when installed packages require it.
+        default: true
       upgrade_reboot_deferred:
         type: bool
         description: Ends the run after asking for a restart instead of waiting for the node to return.

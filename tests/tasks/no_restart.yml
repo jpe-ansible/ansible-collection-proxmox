@@ -1,0 +1,17 @@
+---
+- name: Report a needed restart without restarting
+  ansible.builtin.include_role:
+    name: upgrade
+    tasks_from: restart.yml
+  vars:
+    upgrade_restart: false
+    upgrade_state: {cluster: [{type: node, name: node-a, local: 1}]}
+    upgrade_hold_writer: localhost
+    upgrade_wait_retries: 1
+    upgrade_wait_delay: 0
+
+- name: Require the pending restart did not call HA manager
+  ansible.builtin.assert:
+    that: test_ha == ['crm-command stop ct:1 300', 'set ct:1 --state started']
+  vars:
+    test_ha: "{{ lookup('ansible.builtin.file', test_bin.path ~ '/ha.log').splitlines() }}"

@@ -22,6 +22,9 @@ change writes `upgrade_hold_file`, and later runs refuse until a person removes 
 Right before the restart the role shuts down the HA guests that run on the node, each with `upgrade_ha_stop_timeout`
 seconds, and lets HA start them again afterwards, also when the restart fails.
 
+Set `upgrade_restart: false` to install packages and report a needed restart without restarting the node. A later normal
+run finds those packages installed since boot and restarts the node.
+
 Include the role with `tasks_from: gates` or `tasks_from: verify` to run only the gates or only the after checks.
 
 Until the after checks have passed, a new kernel gets only one start. If it crashes during that start, the node restarts by
