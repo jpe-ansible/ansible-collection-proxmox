@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.3](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.2...0.11.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **evacuation:** refuse a source volume with a mount below it ([#42](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/42)) ([6c3561e](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/6c3561e2da607c303f19c50f4d4d55bb72661fdf))
+* **pve_ha:** report a change when an enforced setting differs ([#43](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/43)) ([8c29487](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/8c29487cf6275dc49de70852f86919a431dbbe3c))
+* stop when a unit, a report or a pool property is missing ([#41](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/41)) ([705b014](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/705b014fe48493ea6437010293ca9990e199adff))
+
 ## [0.11.2](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.1...0.11.2) (2026-12-29)
 
 
