@@ -98,14 +98,14 @@ class StageSelection(unittest.TestCase):
             self.assertNotIn("unit_storage_timer=", result.stdout)
 
     def test_abort_keeps_the_lock_while_a_stage_does_not_stop(self) -> None:
-        for stop_code, lock_stays in ((5, False), (1, True)):
-            with self.subTest(stop_code=stop_code), tempfile.TemporaryDirectory() as temp:
+        for active, lock_stays in (("exit 0", False), ("echo stage.service", True), ("exit 1", True)):
+            with self.subTest(active=active), tempfile.TemporaryDirectory() as temp:
                 temp_path = Path(temp)
                 bin_dir = temp_path / "bin"
                 bin_dir.mkdir()
-                for command, code in {"systemctl": stop_code, "logger": 0}.items():
+                for command, body in {"systemctl": active, "logger": "exit 0"}.items():
                     executable = bin_dir / command
-                    executable.write_text(f"#!/bin/sh\nexit {code}\n", encoding="utf-8")
+                    executable.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
                     executable.chmod(0o755)
                 lock = temp_path / "lock"
                 lock.mkdir()
