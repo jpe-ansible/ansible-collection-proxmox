@@ -272,6 +272,13 @@
     - oci_app_upgrade_recorded_config.protection | default(0) | string == '1'
   changed_when: true
 
+- name: Note that the new image starts (step 8)
+  ansible.builtin.set_fact:
+    oci_app_upgrade_new_image_started: true
+  when:
+    - oci_app_upgrade_was_running | bool
+    - oci_app_upgrade_swap_target == oci_app_upgrade_item.template
+
 - name: Start the CT if it was running before the change (step 8)
   ansible.builtin.command: pct start {{ oci_app_upgrade_vmid }}
   when:

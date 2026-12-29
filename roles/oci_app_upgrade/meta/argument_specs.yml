@@ -5,7 +5,7 @@ argument_specs:
     description: Require full quorum, check storage and membership, archive the container and recover it after a failed swap.
     options:
       oci_app_upgrades:
-        description: Requests with vmid, image, template, current_template and health_url.
+        description: Requests with vmid, image, template, current_template, health_url and optionally migrates_data.
         type: list
         elements: dict
         required: true
@@ -25,6 +25,10 @@ argument_specs:
           health_url:
             description: HTTP or HTTPS endpoint that must return 200.
             type: str
+          migrates_data:
+            description: The image migrates its data at the first start, so recovery never starts the previous image after that.
+            type: bool
+            default: false
       oci_app_upgrade_dry_run:
         description: Plan the requested change without writing.
         type: bool

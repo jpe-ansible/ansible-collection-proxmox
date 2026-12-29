@@ -67,6 +67,25 @@ def test_apply_failures_notify_and_restore_state(
     assert_no_volume_destruction(oci_command_log, logged_argv)
 
 
+@pytest.mark.parametrize(("failure", "keeps_new_image"), [("/health", True), ("pct move-volume 990000", False)])
+def test_previous_image_never_starts_on_migrated_data(
+    oci_command_log: Path,
+    oci_http: UnixStreamServer,
+    run_oci_app_upgrade: Callable[..., subprocess.CompletedProcess[str]],
+    failure: str,
+    keeps_new_image: bool,
+) -> None:
+    result = run_oci_app_upgrade(dry_run=False, fail=failure, request={"migrates_data": True})
+    assert result.returncode != 0, result.stdout
+    logged_argv = [shlex.split(line) for line in oci_command_log.read_text(encoding="utf-8").splitlines()]
+    old_template = "local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"
+    creates = [argv for argv in logged_argv if argv[:3] == ["pct", "create", "123"]]
+    assert (old_template not in creates[-1]) == keeps_new_image, creates
+    notice = next(body for method, path, body in oci_http.requests if (method, path) == ("POST", "/notify"))
+    assert (b"The new image stays" in notice) == keeps_new_image, notice
+    assert_no_volume_destruction(oci_command_log, logged_argv)
+
+
 def test_failure_with_volume_on_holder_moves_it_back(
     oci_command_log: Path,
     oci_http: UnixStreamServer,

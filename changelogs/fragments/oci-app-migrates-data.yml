@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - jacobpevans.proxmox.oci_app_upgrade - Accept ``migrates_data`` for an app whose new image migrates its data, and keep that image when it fails.

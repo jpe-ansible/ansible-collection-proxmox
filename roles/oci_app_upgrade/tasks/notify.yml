@@ -16,7 +16,9 @@
       Node {{ oci_app_upgrade_this_node }}, CT {{ oci_app_upgrade_vmid }}, failed at
       "{{ ansible_failed_task.name | default('an unnamed task') }}".
       {{ 'The recovery failed: HA and replication may still be removed, and manual action is needed.'
-         if oci_app_upgrade_notice_recovery_failed | default(false) else 'Recovery starts now.' }}
+         if oci_app_upgrade_notice_recovery_failed | default(false)
+         else 'The new image stays because it may have migrated the data. Manual action is needed.'
+         if oci_app_upgrade_data_migrated else 'Recovery starts now.' }}
       Check the backup on storage {{ oci_app_upgrade_backup_storage }}.
     body_format: raw
     status_code: 200
