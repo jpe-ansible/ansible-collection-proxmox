@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.4](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.3...0.11.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **bmc_console_user:** set the password until the account is enabled ([#45](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/45)) ([0086ec2](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/0086ec21d1206497fd235d1ced91172bec0d0387))
+
 ## [0.11.3](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.2...0.11.3) (2026-12-29)
 
 
