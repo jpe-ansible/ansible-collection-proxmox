@@ -210,8 +210,14 @@ def test_require_one_match_or_an_available_slot(matches, free, allowed):
     assert permits(guard, bmc_console_user_slot_state={"matches": matches, "free": free}) is allowed
 
 
-@pytest.mark.parametrize("existing,rotate,change", [(True, False, False), (True, True, True), (False, False, True)])
-def test_only_new_or_explicitly_rotated_accounts_receive_passwords(existing, rotate, change):
+@pytest.mark.parametrize("config,rotate,change", [
+    pytest.param("", False, True, id="new account"),
+    pytest.param("cfgUserAdminUserName=console\ncfgUserAdminEnable=0", False, True, id="not enabled yet"),
+    pytest.param("cfgUserAdminUserName=console\ncfgUserAdminEnable=1", False, False, id="enabled"),
+    pytest.param("cfgUserAdminUserName=console\ncfgUserAdminEnable=1", True, True, id="rotation"),
+])
+def test_an_enabled_account_receives_a_password_only_for_a_rotation(config, rotate, change):
     assert DEFAULTS["bmc_console_user_reset_password"] is False
     password = next(task for task in TASKS if task["name"].startswith("Set the console account password"))
-    assert evaluate(password["when"], bmc_console_user_existing=existing, bmc_console_user_reset_password=rotate) is change
+    variables = {"bmc_console_user_existing": bool(config), "bmc_console_user_current_config": config}
+    assert evaluate(password["when"], bmc_console_user_reset_password=rotate, **variables) is change
