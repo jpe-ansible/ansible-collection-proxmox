@@ -45,3 +45,6 @@ build_ignore:
   - flake.nix
   - flake.lock
   - tests
+  - .gitignore
+  - VERSION
+  - requirements*
