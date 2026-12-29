@@ -14,7 +14,7 @@ argument_specs:
       fan_control_coolercontrol_version:
         description: Exact daemon package version.
         type: str
-        default: "5.0.1"
+        default: "5.2.1"
       fan_control_active_mode:
         description: Mode to activate immediately and at boot, raised or benchmark-100.
         type: str
