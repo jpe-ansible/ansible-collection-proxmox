@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.5...0.12.0) (2026-12-29)
+
+
+### Features
+
+* **oci_app_upgrade:** keep a new image that migrated its data ([#48](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/48)) ([77b4edf](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/77b4edf52d2878d9320b2354d64995dd20ffc2a8))
+* **upgrade:** report a needed restart instead of restarting ([#47](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/47)) ([ad30155](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/ad30155c845bc54e75bfcb511d45e40a25a0748b))
+
 ## [0.11.5](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.11.4...0.11.5) (2026-12-29)
 
 
