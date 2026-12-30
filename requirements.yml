@@ -1,13 +1,22 @@
 ---
 collections:
   # Molecule uses the Docker connection for the timer scenarios.
-  - name: community.docker
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
     version: "5.4.2"
-  - name: ansible.posix
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
     version: "2.2.2"
-  - name: community.general
-    version: '>=10.0.0'
-  - name: community.proxmox
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: "14.1.0"
+  - name: https://github.com/ansible-collections/community.proxmox.git
+    type: git
     version: "2.1.0"
-  - name: community.hashi_vault
+  - name: https://github.com/ansible-collections/community.hashi_vault.git
+    type: git
     version: "7.1.0"
+  # Dependencies of the collections above.
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: "1.1.5"
