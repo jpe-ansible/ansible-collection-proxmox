@@ -37,7 +37,7 @@
             tasks_from: replication_apply
           vars:
             pve_ha_replication_jobs: &jobs
-              - {id: "101-0", hostname: guest, node: localhost, target: other}
+              - {vmid: 101, id: "101-0", hostname: guest, node: localhost, target: other}
 
         - name: Exercise explicitly unthrottled replication
           ansible.builtin.include_role:

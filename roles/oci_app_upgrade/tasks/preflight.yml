@@ -141,6 +141,19 @@
         tasks_from: replication_jobs
         public: true
 
+    - name: Read the live replication jobs before choosing ids
+      ansible.builtin.command: pvesh get /cluster/replication --output-format json
+      register: oci_app_upgrade_live_replication
+      changed_when: false
+      check_mode: false
+
+    - name: Give each declared replication job the id of its live job
+      ansible.builtin.include_role:
+        name: pve_ha
+        tasks_from: replication_job_adoption
+      vars:
+        pve_ha_replication_live_raw: "{{ oci_app_upgrade_live_replication }}"
+
     - name: Require the writer and a recoverable declaration for each live resource
       ansible.builtin.assert:
         that:

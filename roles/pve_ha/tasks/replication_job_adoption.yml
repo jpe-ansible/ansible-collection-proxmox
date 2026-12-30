@@ -1,0 +1,15 @@
+---
+# A target on the declared source node is valid when Proxmox turns the job round.
+- name: Give each declared replication job the id of its live job
+  ansible.builtin.set_fact:
+    pve_ha_replication_jobs: >-
+      {%- set ns = namespace(jobs=[]) -%}
+      {%- for job in pve_ha_replication_jobs | default([]) -%}
+        {%- set live = pve_ha_replication_live_raw.stdout | from_json
+             | selectattr('id', 'match', '^' ~ job.vmid ~ '-')
+             | selectattr('target', 'in', [job.node, job.target])
+             | map(attribute='id') | sort -%}
+        {%- set chosen_id = job.id if job.id in live else (live | first | default(job.id)) -%}
+        {%- set ns.jobs = ns.jobs + [job | combine({'id': chosen_id})] -%}
+      {%- endfor -%}
+      {{ ns.jobs }}

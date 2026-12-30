@@ -4,10 +4,12 @@ Reads the role's own YAML and asserts the order of destructive steps, the
 guards around them, and the rescue behaviour. Nothing runs against a node.
 """
 
+import json
 import re
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -142,6 +144,44 @@ def test_restore_uses_the_existing_pve_ha_tasks() -> None:
     restore = (TASKS / "restore_ha.yml").read_text(encoding="utf-8")
     for task_file in ("tier0_resources", "replication_jobs", "replication_apply"):
         assert f"tasks_from: {task_file}" in restore
+
+
+@pytest.mark.parametrize(("live_target", "refused"), [("node-b", False), ("node-c", True)])
+def test_preflight_compares_live_replication_ids_after_adoption(tmp_path, live_target, refused) -> None:
+    verify = next(t for t in _tasks("preflight.yml") if t.get("name", "").startswith("Verify recovery declarations"))
+    names = [task["name"] for task in verify["block"]]
+    assert names[1:3] == [
+        "Read the live replication jobs before choosing ids",
+        "Give each declared replication job the id of its live job",
+    ]
+    comparison = verify["block"][3]
+    play = {
+        "hosts": "localhost",
+        "gather_facts": False,
+        "vars": {
+            "pve_ha_replication_jobs": [
+                {"vmid": 123, "id": "123-0", "node": "node-a", "target": "node-b", "enabled": True}
+            ],
+            "pve_ha_replication_live_raw": {"stdout": json.dumps([{"id": "123-1", "target": live_target}])},
+            "pve_ha_replication_suspended_targets": [],
+            "pve_ha_config_host": "localhost",
+            "oci_app_upgrade_repl_ids": ["123-1"],
+            "oci_app_upgrade_this_node": "node-a",
+            "oci_app_upgrade_ct_ha_managed": False,
+        },
+        "tasks": [
+            {"ansible.builtin.include_tasks": str(ROOT / "roles/pve_ha/tasks/replication_job_adoption.yml")},
+            comparison,
+        ],
+    }
+    path = tmp_path / "preflight.yml"
+    path.write_text(yaml.safe_dump([play]), encoding="utf-8")
+    result = subprocess.run(
+        ["ansible-playbook", "-i", "localhost,", "-c", "local", str(path)],
+        capture_output=True, text=True, check=False, timeout=90, cwd=ROOT,
+    )
+    assert ("cannot restore all current resources" in result.stdout) == refused, result.stdout + result.stderr
+    assert (result.returncode != 0) == refused, result.stdout + result.stderr
 
 
 def test_no_literal_addresses_in_committed_text() -> None:
