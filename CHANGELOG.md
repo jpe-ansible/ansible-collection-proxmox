@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.3](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.12.2...0.12.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **pve_ha:** recognise a replication job by guest and target ([#56](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/56)) ([a926e45](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/a926e4595c5f168c9d4346dbaed61d29672ddf60))
+
 ## [0.12.2](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.12.1...0.12.2) (2026-12-29)
 
 
