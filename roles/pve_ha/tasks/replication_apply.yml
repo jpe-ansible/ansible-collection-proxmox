@@ -1,4 +1,13 @@
 ---
+- name: Read the live replication jobs before choosing ids
+  ansible.builtin.command: pvesh get /cluster/replication --output-format json
+  register: pve_ha_replication_live_raw
+  changed_when: false
+  check_mode: false
+
+- name: Give each declared replication job the id of its live job
+  ansible.builtin.include_tasks: replication_job_adoption.yml
+
 - name: Read this node's replication job status
   ansible.builtin.command: >-
     pvesh get /nodes/{{ pve_ha_this_pve_node }}/replication --output-format json

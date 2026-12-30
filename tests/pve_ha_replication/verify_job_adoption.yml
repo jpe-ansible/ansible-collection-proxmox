@@ -1,0 +1,33 @@
+---
+- name: Verify replication job adoption
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    pve_ha_this_pve_node: node-a
+    pve_ha_replication_suspended_targets: []
+    pve_ha_replication_jobs:
+      - {vmid: 81021, id: '81021-0', node: node-a, target: node-b}
+      - {vmid: 81022, id: '81022-0', node: node-a, target: node-b}
+      - {vmid: 81023, id: '81023-0', node: node-a, target: node-b}
+      - {vmid: 81024, id: '81024-0', node: node-a, target: node-b}
+      - {vmid: 81025, id: '81025-0', node: node-a, target: node-b}
+      - {vmid: 81026, id: '81026-0', node: node-a, target: node-b}
+    pve_ha_replication_live_raw:
+      stdout: >-
+        [{"id":"81021-1","target":"node-b"},{"id":"81022-0","target":"node-b"},
+        {"id":"81023-1","target":"node-a"},{"id":"81024-0","target":"node-c"},
+        {"id":"81026-0","target":"node-c"},{"id":"81026-1","target":"node-b"}]
+    pve_ha_existing_replication_ids: ['81021-1', '81022-0', '81023-1', '81024-0', '81026-0', '81026-1']
+  tasks:
+    - name: Adopt ids from live replication jobs
+      ansible.builtin.include_tasks: ../../roles/pve_ha/tasks/replication_job_adoption.yml
+    - name: Include production job creation selection
+      ansible.builtin.include_tasks: ../../roles/pve_ha/tasks/replication_job_creation_selection.yml
+    - name: Assert live ids are adopted and only absent jobs are created
+      ansible.builtin.assert:
+        that:
+          - pve_ha_replication_jobs | map(attribute='id') | list
+            == ['81021-1', '81022-0', '81023-1', '81024-0', '81025-0', '81026-1']
+          - pve_ha_replication_create_jobs | map(attribute='id') | list == ['81025-0']
