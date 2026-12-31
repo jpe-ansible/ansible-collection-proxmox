@@ -1,0 +1,71 @@
+---
+- name: Verify that only expired snapshots with a declared prefix are removed
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    test_old: "{{ now().timestamp() | int - 15 * 86400 }}"
+    test_new: "{{ now().timestamp() | int - 13 * 86400 }}"
+  tasks:
+    - name: Create a directory for the stand-in commands
+      ansible.builtin.tempfile:
+        state: directory
+      register: prune_bin
+
+    - name: Exercise the prune tasks
+      environment:
+        PATH: "{{ prune_bin.path }}:/usr/bin:/bin"
+      block:
+        - name: Create the stand-in commands
+          ansible.builtin.include_tasks: tasks/stand_ins.yml
+          vars:
+            test_bin: "{{ prune_bin }}"
+            test_commands:
+              grep: "echo '[before_guest]'"
+              zfs: |-
+                [ "$1" = list ] || { echo "$*" >> {{ prune_bin.path }}/calls; exit; }
+                printf 'a@%s\t%s\t%s\t%s\n' \
+                  before-run {{ test_old }} 0 - \
+                  before-empty-clones {{ test_old }} 0 '' \
+                  before-young {{ test_new }} 0 - \
+                  before-held {{ test_old }} 1 - \
+                  before-cloned {{ test_old }} 0 a/clone \
+                  before_guest {{ test_old }} 0 - \
+                  autosnap_daily {{ test_old }} 0 - \
+                  manual {{ test_old }} 0 -
+
+        - name: Refuse an empty prefix
+          block:
+            - name: Prune with an empty prefix
+              ansible.builtin.include_role:
+                name: snapshot
+                tasks_from: prune
+              vars:
+                snapshot_prune_prefixes: [""]
+          rescue:
+            - name: Record the refusal
+              ansible.builtin.set_fact:
+                test_prefix_refused: true
+
+        - name: List without removing, then remove
+          ansible.builtin.include_role:
+            name: snapshot
+            tasks_from: prune
+          vars:
+            snapshot_prune_prefixes: [before, autosnap]
+            snapshot_prune_delete: "{{ prune_delete }}"
+          loop: [false, true]
+          loop_control:
+            loop_var: prune_delete
+
+        - name: Require one removal of each expired snapshot and nothing else
+          ansible.builtin.assert:
+            that:
+              - test_prefix_refused | default(false)
+              - lookup('ansible.builtin.file', prune_bin.path ~ '/calls').splitlines() == ['destroy a@before-run', 'destroy a@before-empty-clones']
+      always:
+        - name: Remove the stand-in commands
+          ansible.builtin.file:
+            path: "{{ prune_bin.path }}"
+            state: absent

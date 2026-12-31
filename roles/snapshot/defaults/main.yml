@@ -5,3 +5,10 @@ snapshot_prefix: pre-upgrade
 
 # Number of snapshots with this prefix to keep, the new one included. At least 1.
 snapshot_keep: 4
+
+# prune.yml: name prefixes of the snapshots that expire, on every dataset of the node. At least three characters each.
+snapshot_prune_prefixes: []
+# Age in days after which a snapshot with one of these prefixes expires.
+snapshot_prune_max_age_days: 14
+# Remove the expired snapshots. By default they are only listed.
+snapshot_prune_delete: false
