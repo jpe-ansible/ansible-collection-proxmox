@@ -1,0 +1,54 @@
+---
+- name: Refuse a missing or short prefix and an age outside one day to ten years
+  ansible.builtin.assert:
+    that:
+      - snapshot_prune_prefixes | length > 0
+      - snapshot_prune_prefixes | reject('match', '^[a-z][a-z0-9_-]{2,}\Z') | list | length == 0
+      - snapshot_prune_max_age_days >= 1
+      - snapshot_prune_max_age_days <= 3650
+    quiet: true
+
+- name: List every snapshot with its age, holds and clones
+  ansible.builtin.command:
+    argv: [zfs, list, -H, -p, -t, snapshot, -o, "name,creation,userrefs,clones"]
+  register: snapshot_prune_list
+  changed_when: false
+  check_mode: false
+
+# Proxmox VE keeps its guest snapshots as sections of the guest configuration and has to remove them itself.
+# The memory lines prove that guest configurations are readable: no match at all fails.
+- name: Read the names of the guest snapshots
+  ansible.builtin.command:
+    argv: [grep, -rhoE, '^(\[[^]]+\]|memory:)', /etc/pve/nodes]
+  register: snapshot_prune_guest
+  changed_when: false
+  check_mode: false
+
+- name: Select the expired snapshots
+  ansible.builtin.set_fact:
+    snapshot_prune_expired: >-
+      {{ snapshot_prune_rows
+         | selectattr(0, 'match', '^[^@]+@(' ~ snapshot_prune_prefixes | join('|') ~ ')')
+         | rejectattr(0, 'search', '@(autosnap_|syncoid_|vzdump|__|' ~ (snapshot_prefix | regex_escape) ~ '-)')
+         | rejectattr(0, 'search', '@(' ~ snapshot_prune_guest_names | join('|') ~ ')$')
+         | selectattr(1, 'lt', snapshot_prune_cutoff)
+         | selectattr(2, 'equalto', '0')
+         | selectattr(3, 'in', ['', '-'])
+         | map(attribute=0) | list }}
+  vars:
+    snapshot_prune_rows: "{{ snapshot_prune_list.stdout_lines | map('split', '\t') | list }}"
+    snapshot_prune_guest_names: "{{ snapshot_prune_guest.stdout_lines | select('match', '\\[') | map('trim', '[]') | map('regex_escape') | list }}"
+    # Epoch seconds have ten digits from 2001 to 2286, so text order is time order.
+    snapshot_prune_cutoff: "{{ (now().timestamp() | int - snapshot_prune_max_age_days * 86400) | string }}"
+
+- name: Report the expired snapshots
+  ansible.builtin.debug:
+    var: snapshot_prune_expired
+
+# Without -R and -r, so a hold or a clone made since the listing makes this fail.
+- name: Remove the expired snapshots
+  ansible.builtin.command:
+    argv: [zfs, destroy, "{{ item }}"]
+  loop: "{{ snapshot_prune_expired }}"
+  changed_when: true
+  when: snapshot_prune_delete

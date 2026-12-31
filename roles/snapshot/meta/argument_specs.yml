@@ -17,3 +17,21 @@ argument_specs:
         description: The number of snapshots with this prefix to keep, the new one included; the older ones are removed.
         type: int
         default: 4
+  prune:
+    short_description: Remove expired snapshots by name prefix and age
+    description:
+      Lists the snapshots of every dataset whose name starts with a declared prefix and that are older than the age limit, and removes them on request.
+    options:
+      snapshot_prune_prefixes:
+        description: The name prefixes of the snapshots that expire, at least three characters each.
+        type: list
+        elements: str
+        required: true
+      snapshot_prune_max_age_days:
+        description: The age in days after which such a snapshot expires; 1 to 3650.
+        type: int
+        default: 14
+      snapshot_prune_delete:
+        description: Remove the expired snapshots; without it they are only listed.
+        type: bool
+        default: false

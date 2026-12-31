@@ -1,0 +1,19 @@
+---
+- name: Reject unsafe pruning
+  block:
+    - name: Try to prune
+      ansible.builtin.include_role:
+        name: snapshot
+        tasks_from: prune
+      vars:
+        snapshot_prune_prefixes: "{{ prune_case.prefixes }}"
+        snapshot_prune_max_age_days: "{{ prune_case.age }}"
+        snapshot_prune_delete: true
+
+    - name: Fail if the role accepted this
+      ansible.builtin.fail:
+        msg: Unexpected acceptance
+  rescue:
+    - name: Require the expected guard
+      ansible.builtin.assert:
+        that: ansible_failed_task.action == prune_case.action
