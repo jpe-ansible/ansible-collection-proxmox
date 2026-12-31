@@ -28,7 +28,7 @@
     snapshot_prune_expired: >-
       {{ snapshot_prune_rows
          | selectattr(0, 'match', '^[^@]+@(' ~ snapshot_prune_prefixes | join('|') ~ ')')
-         | rejectattr(0, 'search', '@(autosnap_|syncoid_|vzdump|__)')
+         | rejectattr(0, 'search', '@(autosnap_|syncoid_|vzdump|__|' ~ (snapshot_prefix | regex_escape) ~ '-)')
          | rejectattr(0, 'search', '@(' ~ snapshot_prune_guest_names | join('|') ~ ')$')
          | selectattr(1, 'lt', snapshot_prune_cutoff)
          | selectattr(2, 'equalto', '0')

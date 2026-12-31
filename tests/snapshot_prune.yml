@@ -33,6 +33,7 @@
                   before-cloned {{ test_old }} 0 a/clone \
                   before_guest {{ test_old }} 0 - \
                   autosnap_daily {{ test_old }} 0 - \
+                  pre-upgrade-20260101T000000 {{ test_old }} 0 - \
                   manual {{ test_old }} 0 -
 
         - name: Refuse an empty prefix
@@ -53,7 +54,7 @@
             name: snapshot
             tasks_from: prune
           vars:
-            snapshot_prune_prefixes: [before, autosnap]
+            snapshot_prune_prefixes: [before, autosnap, pre-]
             snapshot_prune_delete: "{{ prune_delete }}"
           loop: [false, true]
           loop_control:
