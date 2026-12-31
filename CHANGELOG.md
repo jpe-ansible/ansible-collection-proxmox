@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.12.3...0.13.0) (2026-12-31)
+
+
+### Features
+
+* **snapshot:** expire snapshots by name prefix and age ([#59](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/59)) ([6ca1bf2](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/6ca1bf211b6d3e4826125f3eddb171e207b37c3f))
+
 ## [0.12.3](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.12.2...0.12.3) (2026-12-30)
 
 
