@@ -36,6 +36,6 @@ These tasks never remove other snapshots. The role fails when an old snapshot ha
 
 It never selects a snapshot with a hold or a clone, a guest snapshot of Proxmox VE, or one that this role, sanoid,
 syncoid, vzdump or storage replication made. To keep a snapshot past its age, for example as the base of an incremental copy, put a
-`zfs hold` on it.
+`zfs hold` on it. A copy needs the hold on both ends.
 
 Every variable is described in [defaults/main.yml](defaults/main.yml).

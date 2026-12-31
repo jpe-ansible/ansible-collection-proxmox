@@ -22,7 +22,7 @@
           vars:
             test_bin: "{{ prune_bin }}"
             test_commands:
-              grep: "echo '[before_guest]'"
+              grep: "[ -e {{ prune_bin.path }}/guests ] && printf 'memory:\\n[before_guest]\\n'"
               zfs: |-
                 [ "$1" = list ] || { echo "$*" >> {{ prune_bin.path }}/calls; exit; }
                 printf 'a@%s\t%s\t%s\t%s\n' \
@@ -36,34 +36,49 @@
                   pre-upgrade-20260101T000000 {{ test_old }} 0 - \
                   manual {{ test_old }} 0 -
 
-        - name: Refuse an empty prefix
-          block:
-            - name: Prune with an empty prefix
-              ansible.builtin.include_role:
-                name: snapshot
-                tasks_from: prune
-              vars:
-                snapshot_prune_prefixes: [""]
-          rescue:
-            - name: Record the refusal
-              ansible.builtin.set_fact:
-                test_prefix_refused: true
+        - name: Refuse unsafe input
+          ansible.builtin.include_tasks: tasks/snapshot_prune_refusal.yml
+          loop:
+            - {prefixes: [""], age: 14, action: ansible.builtin.assert}
+            - {prefixes: [before], age: 10000, action: ansible.builtin.assert}
+            # No guest configuration is readable yet.
+            - {prefixes: [before], age: 14, action: ansible.builtin.command}
+          loop_control:
+            loop_var: prune_case
 
-        - name: List without removing, then remove
+        - name: Make the guest configurations readable
+          ansible.builtin.file:
+            path: "{{ prune_bin.path }}/guests"
+            state: directory
+            mode: "0755"
+
+        - name: List by default
           ansible.builtin.include_role:
             name: snapshot
             tasks_from: prune
           vars:
             snapshot_prune_prefixes: [before, autosnap, pre-]
-            snapshot_prune_delete: "{{ prune_delete }}"
-          loop: [false, true]
-          loop_control:
-            loop_var: prune_delete
+
+        - name: Look for a removal
+          ansible.builtin.stat:
+            path: "{{ prune_bin.path }}/calls"
+          register: test_calls
+
+        - name: Require none so far
+          ansible.builtin.assert:
+            that: not test_calls.stat.exists
+
+        - name: Remove
+          ansible.builtin.include_role:
+            name: snapshot
+            tasks_from: prune
+          vars:
+            snapshot_prune_prefixes: [before, autosnap, pre-]
+            snapshot_prune_delete: true
 
         - name: Require one removal of each expired snapshot and nothing else
           ansible.builtin.assert:
             that:
-              - test_prefix_refused | default(false)
               - lookup('ansible.builtin.file', prune_bin.path ~ '/calls').splitlines() == ['destroy a@before-run', 'destroy a@before-empty-clones']
       always:
         - name: Remove the stand-in commands

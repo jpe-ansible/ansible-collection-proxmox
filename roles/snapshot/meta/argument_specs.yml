@@ -28,7 +28,7 @@ argument_specs:
         elements: str
         required: true
       snapshot_prune_max_age_days:
-        description: The age in days after which such a snapshot expires; at least 1.
+        description: The age in days after which such a snapshot expires; 1 to 3650.
         type: int
         default: 14
       snapshot_prune_delete:
