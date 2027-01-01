@@ -50,6 +50,9 @@
         - {smartctl: {argv: [smartctl, /dev/nvme0n1]}, smart_status: {passed: true}}
       root: {filesystems: [{avail: 20000000000}]}
       clock: "yes"
+      held: ""
+      audit: ""
+      locks: "cron /run/crond.pid"
       jobs: [{id: 6, status: stopping, start: null}, {id: 7, status: success}, {id: 9, status: running}]
       backups: [{vmid: 101, ctime: "{{ test_now | int - 3600 }}"}]
       # 101 has a backup, and a pulled snapshot of the mount point that the backup leaves out. 103 has a replication job,
@@ -91,6 +94,9 @@
       - {gate: disks, name: a disk reports no health, state: {smart: [{smartctl: {argv: [/dev/sdb]}}]}, problem: /dev/sdb}
       - {gate: disks, name: a disk fails SMART, state: {smart: [{smartctl: {argv: [/dev/sdc]}, smart_status: {passed: false}}]}, problem: /dev/sdc}
       - {gate: root, name: root filesystem is nearly full, state: {root: {filesystems: [{avail: 1000}]}}, problem: "1000"}
+      - {gate: packages, name: a package is held, state: {held: pve-manager}, problem: pve-manager}
+      - {gate: packages, name: a package is half configured, state: {audit: pve-manager is half configured}, problem: pve-manager is half configured}
+      - {gate: packages, name: apt holds its lock, state: {locks: "apt-get /var/lib/dpkg/lock-frontend"}, problem: apt-get /var/lib/dpkg/lock-frontend}
       - {gate: clock, name: clock is not synchronized, state: {clock: "no"}, problem: "no"}
       - {gate: idle, name: a backup runs, state: {tasks: [{type: vzdump, upid: "UPID:1"}]}, problem: "UPID:1"}
       - {gate: idle, name: a Semaphore task runs, state: {jobs: [{id: 8, status: running}]}, problem: "8"}
