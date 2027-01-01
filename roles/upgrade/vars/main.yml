@@ -41,7 +41,7 @@ upgrade_active_tasks: "{{ upgrade_state.tasks | rejectattr('endtime', 'defined')
 # needrestart: the running kernel is not the expected one, or microcode is pending.
 upgrade_kernel_pattern: "NEEDRESTART-(KSTA: [^1]|UCSTA: 2)"
 upgrade_restart_needed: >-
-  {{ upgrade_needrestart.stdout is search(upgrade_kernel_pattern ~ '|NEEDRESTART-(SVC|CONT|PID):')
+  {{ upgrade_needrestart.stdout is search(upgrade_kernel_pattern)
      or upgrade_installed.stdout_lines | map('regex_replace', '(:[a-z0-9]+)?[.]list$', '') | intersect(upgrade_reboot_packages) | length > 0
      or (upgrade_nvidia_driver and upgrade_driver_differs) }}
 

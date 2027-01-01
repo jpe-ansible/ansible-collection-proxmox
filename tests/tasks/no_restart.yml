@@ -21,7 +21,7 @@
   vars:
     test_commands:
       pveversion: "echo 'pve-manager/9.3.1/abc (running kernel: 7.0.1-1-pve)'"
-      needrestart: "printf 'NEEDRESTART-%s\\n' 'KCUR: 7.0.1-1-pve' 'KEXP: 7.0.1-2-pve' 'KSTA: 1'"
+      needrestart: "printf 'NEEDRESTART-%s\\n' 'KCUR: 7.0.1-1-pve' 'KEXP: 7.0.1-2-pve' 'KSTA: 1' 'SVC: cron.service' 'CONT: 101' 'PID: 1234'"
       dpkg-query: "[ -e {{ test_bin.path }}/held ] && [ \"$3\" = nvidia-driver-pinning-1.2.3 ] && printf installed"
       proxmox-boot-tool: 'echo "$@" >> {{ test_bin.path }}/pin.log'
 
