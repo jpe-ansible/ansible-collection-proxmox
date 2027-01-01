@@ -50,7 +50,7 @@
         - {smartctl: {argv: [smartctl, /dev/nvme0n1]}, smart_status: {passed: true}}
       root: {filesystems: [{avail: 20000000000}]}
       clock: "yes"
-      jobs: [{id: 7, status: success}, {id: 9, status: running}]
+      jobs: [{id: 6, status: stopping, start: null}, {id: 7, status: success}, {id: 9, status: running}]
       backups: [{vmid: 101, ctime: "{{ test_now | int - 3600 }}"}]
       # 101 has a backup, and a pulled snapshot of the mount point that the backup leaves out. 103 has a replication job,
       # 104 (a linked clone) a pulled snapshot, 105 is exempt.
@@ -94,6 +94,7 @@
       - {gate: clock, name: clock is not synchronized, state: {clock: "no"}, problem: "no"}
       - {gate: idle, name: a backup runs, state: {tasks: [{type: vzdump, upid: "UPID:1"}]}, problem: "UPID:1"}
       - {gate: idle, name: a Semaphore task runs, state: {jobs: [{id: 8, status: running}]}, problem: "8"}
+      - {gate: idle, name: a started Semaphore task stops, state: {jobs: [{id: 8, status: stopping, start: "2026-01-01T00:00:00Z"}]}, problem: "8"}
       - {gate: replication, name: a replication fails, state: {replication: [{id: 103-0, guest: 103, fail_count: 2, last_sync: 1}]}, problem: 103-0}
       - {gate: copies, name: a backup is too old, state: {backups: [{vmid: 101, ctime: 1}]}, problem: "101 mp0, 101 rootfs"}
       - gate: copies

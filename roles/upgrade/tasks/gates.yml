@@ -27,6 +27,7 @@
   register: upgrade_read_jobs
   until: >-
     upgrade_read_jobs.json | selectattr('status', 'in', upgrade_semaphore_busy)
+    | rejectattr('id', 'in', upgrade_read_jobs.json | selectattr('status', 'eq', 'stopping') | selectattr('start', 'none') | map(attribute='id'))
     | rejectattr('id', 'eq', upgrade_semaphore_task_id | int) | length == 0
   retries: "{{ upgrade_idle_retries }}"
   delay: "{{ upgrade_wait_delay }}"
