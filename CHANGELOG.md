@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.1](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.13.0...0.13.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **upgrade:** do not count a run stopped before it started as busy ([#61](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/61)) ([c38a9b6](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/c38a9b69774e2454016ebe2e8e5d2f9e3ab55918))
+* **upgrade:** restart only for a kernel, microcode, listed package or driver change ([#63](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/63)) ([4f09de4](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/4f09de4fc3b8377aee5c4f7036ba4272d4e3ec09))
+
 ## [0.13.0](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.12.3...0.13.0) (2026-12-31)
 
 
