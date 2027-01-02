@@ -52,7 +52,9 @@
       clock: "yes"
       held: ""
       audit: ""
-      locks: "cron /run/crond.pid"
+      # Package database and cache have their own file systems. Device 0:91 is the root of a container.
+      lock_devices: "0:33\n0:29\n0:34"
+      locks: "0:29 cron /run/crond.pid\n0:91 apt-get /var/lib/dpkg/lock-frontend"
       jobs: [{id: 6, status: stopping, start: null}, {id: 7, status: success}, {id: 9, status: running}]
       backups: [{vmid: 101, ctime: "{{ test_now | int - 3600 }}"}]
       # 101 has a backup, and a pulled snapshot of the mount point that the backup leaves out. 103 has a replication job,
@@ -96,7 +98,8 @@
       - {gate: root, name: root filesystem is nearly full, state: {root: {filesystems: [{avail: 1000}]}}, problem: "1000"}
       - {gate: packages, name: a package is held, state: {held: pve-manager}, problem: pve-manager}
       - {gate: packages, name: a package is half configured, state: {audit: pve-manager is half configured}, problem: pve-manager is half configured}
-      - {gate: packages, name: apt holds its lock, state: {locks: "apt-get /var/lib/dpkg/lock-frontend"}, problem: apt-get /var/lib/dpkg/lock-frontend}
+      - {gate: packages, name: apt holds its lock, state: {locks: "0:33 apt /var/lib/dpkg/lock-frontend"}, problem: 0:33 apt /var/lib/dpkg/lock-frontend}
+      - {gate: packages, name: apt locks its cache, state: {locks: "0:34 apt /var/cache/apt/archives/lock"}, problem: 0:34 apt /var/cache/apt/archives/lock}
       - {gate: clock, name: clock is not synchronized, state: {clock: "no"}, problem: "no"}
       - {gate: idle, name: a backup runs, state: {tasks: [{type: vzdump, upid: "UPID:1"}]}, problem: "UPID:1"}
       - {gate: idle, name: a Semaphore task runs, state: {jobs: [{id: 8, status: running}]}, problem: "8"}

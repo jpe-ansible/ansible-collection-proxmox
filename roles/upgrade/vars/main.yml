@@ -20,7 +20,8 @@ upgrade_reads:
   clock: [timedatectl, show, --property, NTPSynchronized, --value]
   held: [apt-mark, showhold]
   audit: [dpkg, --audit]
-  locks: [lslocks, --noheadings, --notruncate, --output, "COMMAND,PATH"]
+  locks: [lslocks, --noheadings, --notruncate, --output, "MAJ:MIN,COMMAND,PATH"]
+  lock_devices: [stat, --format, "%Hd:%Ld", /var/lib/dpkg, /var/lib/apt, /var/cache/apt]
 
 # awk program that prints the disks of the current configuration of a guest.
 upgrade_config_filter: '/^\[/{nextfile} /^(rootfs|efidisk0|tpmstate0|(mp|scsi|virtio|sata|ide)[0-9]+): /{print FILENAME ":" $0}'
@@ -111,10 +112,12 @@ upgrade_replicated: >-
 upgrade_problem_hold: "{{ [upgrade_state.hold] | select }}"
 # The remembered guests wait for the after checks of an earlier upgrade, which belong to a run that may restart.
 upgrade_problem_unfinished: "{{ [] if upgrade_may_restart or upgrade_state.before is string else [upgrade_before_file] }}"
-# A held package, a package that dpkg reports as broken, or a process that holds a package lock.
+# A held package, a package that dpkg reports as broken, or a process that holds a package lock. `lslocks` also lists
+# the locks inside containers, so only a lock on a device that holds the package files of the node counts.
 upgrade_problem_packages: >-
   {{ upgrade_state.held.splitlines() + upgrade_state.audit.splitlines()
-     + upgrade_state.locks.splitlines() | select('search', '/var/(lib/dpkg|lib/apt|cache/apt)/') }}
+     + upgrade_state.locks.splitlines()
+       | select('search', '^ *(' ~ upgrade_state.lock_devices.splitlines() | join('|') ~ ') .*/var/(lib/dpkg|lib/apt|cache/apt)/') }}
 upgrade_problem_nodes: >-
   {{ upgrade_state.cluster | selectattr('type', 'eq', 'node') | rejectattr('online', 'eq', 1) | map(attribute='name')
      + upgrade_state.cluster | selectattr('type', 'eq', 'cluster') | rejectattr('quorate', 'eq', 1) | map(attribute='name') }}
