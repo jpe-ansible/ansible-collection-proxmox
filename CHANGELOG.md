@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.3](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.13.2...0.13.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **upgrade:** refresh the package lists in a check run too ([#68](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/68)) ([736de1b](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/736de1b9d6de563cb7ace06384f95a2ab37c59af))
+
 ## [0.13.2](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.13.1...0.13.2) (2027-01-02)
 
 
