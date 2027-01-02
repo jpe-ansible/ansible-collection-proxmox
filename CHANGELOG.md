@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.5](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.13.4...0.13.5) (2027-01-02)
+
+
+### Bug Fixes
+
+* **upgrade:** ignore package locks inside containers ([#72](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/72)) ([ebab215](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/ebab215fe6d589af63628b296092df192e6bbfff))
+
 ## [0.13.4](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.13.3...0.13.4) (2027-01-02)
 
 
