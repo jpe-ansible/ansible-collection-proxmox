@@ -48,9 +48,14 @@
     msg: "Removed: {{ upgrade_removed.stdout | regex_findall('REMOVED:\\n((?:  .*\\n)+)') | join(' ') | split | join(', ') | default('none', true) }}"
 
 # A new kernel builds its DKMS modules while it is configured, and only when its headers are already there.
+# Both header steps and the general upgrade are detached, so they finish when the job is cut; the cut job stays red, and the
+# next run refuses while apt holds its lock. When `async` runs out, Ansible kills dpkg in the middle of its work, so the
+# number is far above every job limit.
 - name: Install missing kernel headers for the DKMS modules
   ansible.builtin.apt:
     name: "{{ upgrade_kernel_headers }}"
+  async: 3600
+  poll: 10
   when: upgrade_dkms_modules | length > 0
 
 - name: Upgrade the kernel headers to the newest kernel
@@ -58,6 +63,8 @@
     name: "{{ upgrade_kernel_headers }}"
     state: latest
     only_upgrade: true
+  async: 3600
+  poll: 10
   when: upgrade_dkms_modules | length > 0
 
 - name: Check that the general upgrade leaves the loaded driver alone
@@ -70,8 +77,6 @@
     argv: [apt-get, --assume-yes, --download-only, dist-upgrade]
   changed_when: false
 
-# Detached, so the install finishes when the job is cut; the cut job stays red, and the next run refuses while apt holds its
-# lock. When `async` runs out, Ansible kills dpkg in the middle of its work, so the number is far above every job limit.
 - name: Upgrade all packages
   ansible.builtin.apt:
     upgrade: dist
