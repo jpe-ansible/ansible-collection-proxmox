@@ -364,13 +364,7 @@
             path: "{{ test_run.path }}"
             state: absent
 
-    - name: Require old packages removed first, so the running kernel stays, and the headers before the kernel that needs them
-      ansible.builtin.assert:
-        that:
-          - "[test_apt[-4], test_apt[-1]] == [{'autoremove': true}, {'upgrade': 'dist'}]"
-          - test_apt[-3:-1] | selectattr('name', 'search', 'upgrade_kernel_headers') | length == 2
-          - "test_apt[-3:-1] | map(attribute='state', default='present') == ['present', 'latest']"
+    - name: Test the order and the settings of the package steps
+      ansible.builtin.include_tasks: tasks/package_steps.yml
       vars:
-        test_apt: >-
-          {{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/upgrade/tasks/packages.yml') | from_yaml | map('dict2items') | flatten
-             | selectattr('key', 'eq', 'ansible.builtin.apt') | map(attribute='value') }}
+        test_steps: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/upgrade/tasks/packages.yml') | from_yaml }}"
