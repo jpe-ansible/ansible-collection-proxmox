@@ -1,0 +1,15 @@
+---
+- name: Require fresh package lists in a check run
+  ansible.builtin.assert:
+    that: not test_refresh.check_mode and test_refresh['ansible.builtin.apt'].update_cache
+  vars:
+    test_refresh: "{{ test_steps | selectattr('name', 'eq', 'Refresh the package lists') | first }}"
+
+- name: Require old packages removed first, so the running kernel stays, and the headers before the kernel that needs them
+  ansible.builtin.assert:
+    that:
+      - "[test_apt[-4], test_apt[-1]] == [{'autoremove': true}, {'upgrade': 'dist'}]"
+      - test_apt[-3:-1] | selectattr('name', 'search', 'upgrade_kernel_headers') | length == 2
+      - "test_apt[-3:-1] | map(attribute='state', default='present') == ['present', 'latest']"
+  vars:
+    test_apt: "{{ test_steps | map('dict2items') | flatten | selectattr('key', 'eq', 'ansible.builtin.apt') | map(attribute='value') }}"
