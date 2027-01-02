@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.4](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.13.3...0.13.4) (2027-01-02)
+
+
+### Bug Fixes
+
+* **upgrade:** let the package step finish when the job is cut ([#70](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/70)) ([2be5468](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/2be5468fde525e44f95cb8a25dc9a83be5712ac1))
+
 ## [0.13.3](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.13.2...0.13.3) (2027-01-02)
 
 
