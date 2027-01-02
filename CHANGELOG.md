@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.2](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.13.1...0.13.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **upgrade:** refuse to start on a held, broken or locked package state ([#65](https://github.com/jpe-ansible/ansible-collection-proxmox/issues/65)) ([feb50f5](https://github.com/jpe-ansible/ansible-collection-proxmox/commit/feb50f55d8408207cb14d0594d5b6c7a3efadbe9))
+
 ## [0.13.1](https://github.com/jpe-ansible/ansible-collection-proxmox/compare/0.13.0...0.13.1) (2027-01-01)
 
 
