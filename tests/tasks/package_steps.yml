@@ -13,3 +13,9 @@
       - "test_apt[-3:-1] | map(attribute='state', default='present') == ['present', 'latest']"
   vars:
     test_apt: "{{ test_steps | map('dict2items') | flatten | selectattr('key', 'eq', 'ansible.builtin.apt') | map(attribute='value') }}"
+
+- name: Require a package upgrade that outlives a job of 15 minutes
+  ansible.builtin.assert:
+    that: test_upgrade.async > 900 and test_upgrade.poll > 0
+  vars:
+    test_upgrade: "{{ test_steps | selectattr('name', 'eq', 'Upgrade all packages') | first }}"
